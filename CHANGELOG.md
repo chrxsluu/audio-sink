@@ -4,6 +4,11 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [0.2.4] - 2026-12-13
+
+- bugfix: the loudness band shows quiet sound. Its height now follows decibels over a 60 dB range instead of the raw level, so a source playing well below full scale no longer looks like silence.
+- chore: the relay's 5-second log line and the popup's engine line include the loudest level in dBFS, so a flat band can be told apart from a quiet source.
+
 ## [0.2.3] - 2026-12-13
 
 - bugfix: the loudness band under the title moves again while a device plays through a chosen output. It now measures the sound audio-sink is relaying.
@@ -66,6 +71,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[0.2.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.4
 [0.2.3]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.3
 [0.2.2]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.2
 [0.2.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.1

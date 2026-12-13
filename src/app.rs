@@ -141,7 +141,8 @@ pub fn spawn_engine(
             wakes += 1;
             if window.elapsed() >= Duration::from_secs(5) {
                 if w.visible {
-                    system::log(&format!("engine: {wakes} wakes in 5 s"));
+                    let level = w.history.iter().copied().fold(0.0f32, f32::max);
+                    system::log(&format!("engine: {wakes} wakes in 5 s, loudest {:.1} dBFS", 20.0 * level.max(1e-6).log10()));
                 }
                 (wakes, window) = (0, Instant::now());
             }

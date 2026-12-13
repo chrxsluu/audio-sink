@@ -103,6 +103,7 @@ struct Window {
     packets: u32,
     largest_packet: u32,
     longest_gap: Duration,
+    loudest: f32,
 }
 
 impl Window {
@@ -120,6 +121,7 @@ impl Window {
             packets: 0,
             largest_packet: 0,
             longest_gap: Duration::ZERO,
+            loudest: 0.0,
         }
     }
 
@@ -129,7 +131,7 @@ impl Window {
         let (queue, buffer) = (ms(self.queue_sum / wakes), ms(self.buffer_sum / wakes));
         let dropouts = dropouts - self.dropouts_at_start;
         let text = format!(
-            "relay: about {:.1} ms (capture {:.1} + queue {:.1} [{:.1}-{:.1}] + buffer {:.1} [min {:.1}]), {} queue dropouts, {} buffer empties, {} packets (largest {} frames, longest gap {:.1} ms)",
+            "relay: about {:.1} ms (capture {:.1} + queue {:.1} [{:.1}-{:.1}] + buffer {:.1} [min {:.1}]), {} queue dropouts, {} buffer empties, {} packets (largest {} frames, longest gap {:.1} ms), loudest {:.1} dBFS",
             f64::from(capture_ms) + queue + buffer,
             capture_ms,
             queue,
@@ -142,6 +144,7 @@ impl Window {
             self.packets,
             self.largest_packet,
             self.longest_gap.as_secs_f64() * 1000.0,
+            20.0 * self.loudest.max(1e-6).log10(),
         );
         (text, dropouts > 0 || self.empties > 0)
     }
@@ -349,6 +352,7 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, 
                 pipe.push(&scratch);
             }
             let peak = pipe.take_peak();
+            window.loudest = window.loudest.max(peak);
             if peak.is_finite() {
                 shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
             }
