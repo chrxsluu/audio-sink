@@ -2,6 +2,8 @@ use crate::settings::{OutputChoice, Settings};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+const SAVE_GAP: Duration = Duration::from_secs(1);
+
 pub const RETRY_SCHEDULE: [Duration; 4] =
     [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
 
@@ -68,6 +70,9 @@ pub struct Engine {
     activity: Activity,
     retry: Option<Retry>,
     startup_open: Option<String>,
+    startup_attempt: Option<String>,
+    last_save: Option<Instant>,
+    save_pending: bool,
     resume_target: Option<String>,
     radio_on: bool,
     started: bool,
@@ -85,6 +90,9 @@ impl Engine {
             activity: Activity::Idle,
             retry: None,
             startup_open: None,
+            startup_attempt: None,
+            last_save: None,
+            save_pending: false,
             resume_target: None,
             radio_on: true,
             started: false,
@@ -104,6 +112,7 @@ impl Engine {
                 self.present.insert(id.clone(), name);
                 if self.startup_open.as_deref() == Some(id.as_str()) && self.playing.is_none() && !self.blocked(&id) {
                     self.startup_open = None;
+                    self.startup_attempt = Some(id.clone());
                     self.open(&id, &mut fx);
                 } else {
                     self.listen_all(&mut fx);
@@ -130,6 +139,9 @@ impl Engine {
                 if self.switching_to(&id) {
                     self.switch_from = None;
                     self.activity = Activity::Playing;
+                } else if self.startup_attempt.as_deref() == Some(id.as_str()) {
+                    self.startup_attempt = None;
+                    self.listen_all(&mut fx);
                 } else if self.playing.is_none() {
                     self.schedule_retry(&id, now);
                     self.listen_all(&mut fx);
@@ -187,7 +199,8 @@ impl Engine {
                 if self.playing.as_deref() == Some(id.as_str()) {
                     fx.push(Effect::ApplyVolume { id, volume });
                 }
-                fx.push(Effect::Save);
+                self.save_pending = true;
+                self.flush_save(now, &mut fx);
             }
             Input::SetOutput { id, output } => {
                 self.settings.devices.entry(id.clone()).or_default().output = output.clone();
@@ -252,12 +265,13 @@ impl Engine {
                 }
             }
             Input::Tick => {
+                self.flush_save(now, &mut fx);
                 if let Some(r) = self.retry.as_mut()
                     && r.due.is_some_and(|d| d <= now)
                 {
                     r.due = None;
                     let id = r.id.clone();
-                    if self.playing.is_none() && !self.blocked(&id) {
+                    if self.playing.is_none() && self.radio_on && !self.blocked(&id) {
                         self.open(&id, &mut fx);
                     }
                 }
@@ -310,6 +324,7 @@ impl Engine {
         self.listen_all(fx);
         if let Some(last) = self.settings.last_device.clone().filter(|d| !self.blocked(d)) {
             if self.present.contains_key(&last) {
+                self.startup_attempt = Some(last.clone());
                 self.open(&last, fx);
             } else {
                 self.startup_open = Some(last);
@@ -351,7 +366,18 @@ impl Engine {
         self.requested_close.extend(self.present.keys().cloned());
     }
 
+    fn flush_save(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.save_pending && self.last_save.is_none_or(|at| now >= at + SAVE_GAP) {
+            self.save_pending = false;
+            self.last_save = Some(now);
+            fx.push(Effect::Save);
+        }
+    }
+
     fn schedule_retry(&mut self, id: &str, now: Instant) {
+        if !self.radio_on {
+            return;
+        }
         let retry = self.retry.get_or_insert(Retry { id: id.to_string(), attempt: 0, due: None });
         if retry.id != id {
             return;
@@ -384,6 +410,7 @@ impl Engine {
         self.activity = Activity::Playing;
         self.retry = None;
         self.startup_open = None;
+        self.startup_attempt = None;
         self.settings.last_device = Some(id.clone());
         let others: Vec<String> = self.conns.keys().filter(|k| **k != id).cloned().collect();
         for other in others {
@@ -457,6 +484,43 @@ mod tests {
             assert!(fx.contains(&listen(d)), "{fx:?}");
         }
         assert!(fx.contains(&open("fire")), "{fx:?}");
+    }
+
+    #[test]
+    fn a_failed_startup_open_waits_quietly_instead_of_reconnecting() {
+        let mut t = T::with(settings_with(|s| s.last_device = Some(id("fire"))));
+        t.go(Input::Startup);
+        t.go(Input::OpenFailed { id: id("fire") });
+        assert_eq!(*t.e.activity(), Activity::Idle);
+        assert!(!t.at(3, Input::Tick).contains(&open("fire")));
+    }
+
+    #[test]
+    fn a_connect_failing_after_bluetooth_turns_off_does_not_retry() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Closed { id: id("fire") });
+        t.go(Input::Radio { on: false });
+        t.go(Input::OpenFailed { id: id("fire") });
+        assert_eq!(*t.e.activity(), Activity::Idle);
+        for secs in [3, 10, 30, 60] {
+            assert!(!t.at(secs, Input::Tick).contains(&open("fire")), "{secs}");
+        }
+    }
+
+    #[test]
+    fn dragging_volume_saves_at_most_once_a_second_and_keeps_the_last_value() {
+        let mut t = T::new();
+        t.playing_fire();
+        let base = t.base;
+        let saves = (0..20u64)
+            .map(|i| t.e.step(Input::SetVolume { id: id("fire"), volume: 50 + i as u8 }, base + Duration::from_millis(i * 40)))
+            .filter(|fx| fx.contains(&Effect::Save))
+            .count();
+        assert_eq!(saves, 1);
+        assert!(t.e.step(Input::Tick, base + Duration::from_millis(1_100)).contains(&Effect::Save));
+        assert_eq!(t.e.settings().devices["fire"].volume, 69);
+        assert!(!t.e.step(Input::Tick, base + Duration::from_millis(2_200)).contains(&Effect::Save));
     }
 
     #[test]
@@ -734,7 +798,8 @@ mod tests {
         t.playing_fire();
         let fx = t.go(Input::SetVolume { id: id("fire"), volume: 40 });
         assert!(fx.contains(&Effect::ApplyVolume { id: id("fire"), volume: 40 }) && fx.contains(&Effect::Save));
-        assert_eq!(t.go(Input::SetVolume { id: id("phone"), volume: 20 }), vec![Effect::Save]);
+        let fx = t.go(Input::SetVolume { id: id("phone"), volume: 20 });
+        assert!(!fx.iter().any(|e| matches!(e, Effect::ApplyVolume { .. })), "{fx:?}");
         assert_eq!(t.e.settings().devices["phone"].volume, 20);
     }
 

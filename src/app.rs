@@ -344,7 +344,11 @@ impl Worker {
                 for effect in self.engine.step(Input::Suspend, Instant::now()) {
                     self.apply(&effect);
                 }
+                self.reconcile();
                 self.follow_playing();
+                if let Err(e) = settings::save(&self.path, self.engine.settings()) {
+                    system::log(&format!("save failed: {e}"));
+                }
                 self.tray.remove();
                 std::process::exit(0);
             }
