@@ -90,7 +90,7 @@ mod windows_main {
                 }
                 _ => {}
             }
-            if hide || (self.visible && !popup::is_visible(self.hwnd)) {
+            if hide || popup::shown_unasked(self.hwnd) || (self.visible && !popup::is_visible(self.hwnd)) {
                 self.hide();
             }
             if self.visible {
@@ -149,8 +149,8 @@ mod windows_main {
                                 show(Show::Main, Some((x, y)));
                             }
                         }
-                        TrayEvent::Open => show(Show::Main, None),
-                        TrayEvent::Settings => show(Show::Settings, None),
+                        TrayEvent::Open(x, y) => show(Show::Main, Some((x, y))),
+                        TrayEvent::Settings(x, y) => show(Show::Settings, Some((x, y))),
                         TrayEvent::Quit => {
                             let _ = tray_tx.lock().unwrap().send(Msg::Ui(UiCommand::Quit));
                         }

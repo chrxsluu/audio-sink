@@ -1,4 +1,5 @@
-use std::sync::atomic::{AtomicI32, Ordering};
+use crate::geometry::{Area, corner_anchor, popup_origin};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -9,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const GAP: i32 = 8;
 
 static LAST_REQUEST: AtomicI32 = AtomicI32::new(0);
+static WANTED: AtomicBool = AtomicBool::new(false);
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut _)
@@ -27,18 +29,19 @@ fn size(raw: isize) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
 }
 
+fn area(r: RECT) -> Area {
+    Area { left: r.left, top: r.top, right: r.right, bottom: r.bottom }
+}
+
 pub fn show_at(raw: isize, anchor: Option<(i32, i32)>) {
+    WANTED.store(true, Ordering::SeqCst);
     let anchor = anchor.unwrap_or_else(|| {
         let mut p = POINT::default();
         let _ = unsafe { GetCursorPos(&mut p) };
-        let area = work_area(p);
-        (area.right, area.bottom)
+        corner_anchor(&area(work_area(p)))
     });
-    let area = work_area(POINT { x: anchor.0, y: anchor.1 });
-    let (w, h) = size(raw);
-    let x = (anchor.0 - w / 2).clamp(area.left + GAP, (area.right - w - GAP).max(area.left));
-    let y = if anchor.1 > (area.top + area.bottom) / 2 { anchor.1 - h - GAP } else { anchor.1 + GAP };
-    let y = y.clamp(area.top + GAP, (area.bottom - h - GAP).max(area.top));
+    let work = area(work_area(POINT { x: anchor.0, y: anchor.1 }));
+    let (x, y) = popup_origin(anchor, size(raw), &work, GAP);
     unsafe {
         let _ = SetWindowPos(hwnd(raw), Some(HWND_TOPMOST), x, y, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
         let _ = SetForegroundWindow(hwnd(raw));
@@ -46,7 +49,12 @@ pub fn show_at(raw: isize, anchor: Option<(i32, i32)>) {
 }
 
 pub fn hide(raw: isize) {
+    WANTED.store(false, Ordering::SeqCst);
     let _ = unsafe { ShowWindow(hwnd(raw), SW_HIDE) };
+}
+
+pub fn shown_unasked(raw: isize) -> bool {
+    !WANTED.load(Ordering::SeqCst) && is_visible(raw)
 }
 
 pub fn is_visible(raw: isize) -> bool {

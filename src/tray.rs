@@ -19,8 +19,8 @@ use windows::core::{PCWSTR, w};
 pub enum TrayEvent {
     Press,
     Click(i32, i32),
-    Open,
-    Settings,
+    Open(i32, i32),
+    Settings(i32, i32),
     Quit,
 }
 
@@ -110,8 +110,8 @@ fn menu(h: HWND, x: i32, y: i32) -> Option<TrayEvent> {
         let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, x, y, None, h, None).0;
         let _ = DestroyMenu(m);
         match id {
-            1 => Some(TrayEvent::Open),
-            2 => Some(TrayEvent::Settings),
+            1 => Some(TrayEvent::Open(x, y)),
+            2 => Some(TrayEvent::Settings(x, y)),
             3 => Some(TrayEvent::Quit),
             _ => None,
         }
