@@ -151,14 +151,14 @@ A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber
 
 | Approach | Trade-off | Verdict |
 |---|---|---|
-| **audio-sink plays the audio itself** | Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds ~30–50 ms delay and an audio pipeline to maintain. | **Picked by the owner** |
+| **audio-sink plays the audio itself** | Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds a few ms of delay (low-latency mode, see below) and an audio pipeline to maintain. | **Picked by the owner** |
 | Switch Windows' default output | Reliable, but moves every app on the PC, not just the source. | Rejected |
 | Windows' hidden per-app output setting | Cheapest, but often ignored for the Bluetooth sink. | Rejected |
 
 **Behaviour:**
 
 - Each source remembers its output (owner's decision): `Windows default` or a specific playback device. Default for every source is `Windows default`, which keeps today's path with no extra delay.
-- With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device (format converted by Windows via `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`), relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.
+- With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.
 - The per-source volume applies to whichever path is playing: the loopback session in `Windows default`, audio-sink's own render session otherwise.
 - If the chosen device disappears (unplugged, disabled), the source falls back to `Windows default` until the device comes back; the choice is kept.
 - Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.

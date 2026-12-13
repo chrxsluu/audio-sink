@@ -428,7 +428,7 @@
 <tbody>
 <tr>
 <td><strong>audio-sink plays the audio itself</strong></td>
-<td>Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds ~30–50 ms delay and an audio pipeline to maintain.</td>
+<td>Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds a few ms of delay (low-latency mode, see below) and an audio pipeline to maintain.</td>
 <td><strong>Picked by the owner</strong></td>
 </tr>
 <tr>
@@ -446,7 +446,7 @@
 <p><strong>Behaviour:</strong></p>
 <ul>
 <li>Each source remembers its output (owner's decision): <code>Windows default</code> or a specific playback device. Default for every source is <code>Windows default</code>, which keeps today's path with no extra delay.</li>
-<li>With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device (format converted by Windows via <code>AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM</code>), relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.</li>
+<li>With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.</li>
 <li>The per-source volume applies to whichever path is playing: the loopback session in <code>Windows default</code>, audio-sink's own render session otherwise.</li>
 <li>If the chosen device disappears (unplugged, disabled), the source falls back to <code>Windows default</code> until the device comes back; the choice is kept.</li>
 <li>Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.</li>
