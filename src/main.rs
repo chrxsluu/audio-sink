@@ -1,8 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod dither;
 mod engine;
 mod recovery;
 mod settings;
+mod view;
 
 #[cfg(windows)]
 fn main() -> eframe::Result {
