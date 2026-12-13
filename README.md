@@ -78,6 +78,8 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 2. Add a `## [x.y.z] - date` section to [CHANGELOG.md](CHANGELOG.md), one line per change, each starting with its type (`feat:`, `bugfix:`, `perf:`, `deps:`, `docs:`, `chore:` or `security:`).
 3. Push a `vx.y.z` tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match `Cargo.toml`, the changelog has no section for the version, or a line in it has no type.
 
+Dependabot checks the Rust crates and the GitHub Actions once a week and opens a pull request for updates. Every pull request is built and tested on Windows; merge it only when that check passes. Note merged updates in the next release's changelog with a `deps:` line.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The bundled Hack Bold font is under its own licence in [assets/fonts/LICENSE-Hack.md](assets/fonts/LICENSE-Hack.md).

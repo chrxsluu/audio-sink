@@ -4,6 +4,10 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- chore: Dependabot checks the Rust crates and GitHub Actions weekly, and every pull request is built and tested on Windows.
+
 ## [1.1.1] - 2026-12-13
 
 - bugfix: audio-sink.exe now carries its name, version and description, so Windows shows it as "audio-sink" in Task Manager's startup apps and in the file's properties.
