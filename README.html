@@ -194,11 +194,11 @@
 <li><a href="#licence">Licence</a></li>
 </ul>
 </nav>
-<p>audio-sink turns a Windows PC into a Bluetooth speaker for a phone, tablet or Fire TV. It sits in the tray and keeps the connection working on its own.</p>
+<p>audio-sink turns a Windows PC into a Bluetooth speaker for any paired device that sends audio, like a TV stick or a phone. It sits in the tray and keeps the connection working on its own.</p>
 <p>It's a rewrite of <a href="https://github.com/ysc3839/AudioPlaybackConnector">AudioPlaybackConnector</a> by ysc3839 and takes its behaviour from <a href="https://github.com/N0ahTM/AudioPlaybackConnector2">AudioPlaybackConnector2</a> by N0ahTM. Both are MIT-licensed.</p>
 <h2 id="what-it-does">What it does</h2>
 <ul>
-<li>Paired devices can connect on their own. Turn on the Fire TV and it plays through the PC without a click on the PC.</li>
+<li>Paired devices can connect on their own. Start playing on the device and the sound comes out of the PC without a click on the PC.</li>
 <li>If a device says it's playing but no sound reaches the PC, audio-sink restarts the audio path, up to three times, without reconnecting Bluetooth.</li>
 <li>If the link drops, it tries again for about a minute, then waits for the device to come back.</li>
 <li>Each device keeps its own volume, separate from the Windows volume, and gets it back every time it connects.</li>
@@ -216,7 +216,7 @@
 <p>Click the tray icon to open the popup:</p>
 <ul>
 <li>The device that's playing is at the top, with its volume, <strong>Restart audio</strong> and <strong>Turn off</strong>.</li>
-<li><strong>Turn off</strong> disconnects the device and stops it from reconnecting until you click <strong>Turn on</strong>, even after a restart. While it's off, a Fire TV uses its own speakers.</li>
+<li><strong>Turn off</strong> disconnects the device and stops it from reconnecting until you click <strong>Turn on</strong>, even after a restart. While it's off, the device plays through its own speakers or whatever else it's connected to.</li>
 <li>Other paired devices are listed underneath. <strong>Switch</strong> moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.</li>
 </ul>
 <p>The band of dots under the title is a live sound meter. It moves while sound is coming through and goes flat when it isn't.</p>

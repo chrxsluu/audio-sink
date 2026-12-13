@@ -208,7 +208,7 @@ impl Popup {
         let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence);
         let options: [(&mut bool, &str, &str); 4] = [
             (&mut s.0, "Start with Windows", "Runs in the tray when you sign in."),
-            (&mut s.1, "Let devices connect on their own", "Fire TV can start playing here without a click on the PC."),
+            (&mut s.1, "Let devices connect on their own", "A paired device can start playing here without a click on the PC."),
             (&mut s.2, "Reconnect after a drop", "Tries again for about a minute if the link drops."),
             (&mut s.3, "Fix silent audio", "Restarts the sound when a device says it's playing but nothing comes through."),
         ];

@@ -26,31 +26,31 @@ fn status(text: &str, tone: Tone, chip: bool) -> Status {
 fn current(st: Status, peak: f32, busy: bool) -> Screen {
     Screen::Current {
         id: "fire".into(),
-        name: "Fire TV Stick 4K".into(),
+        name: "Living Room TV".into(),
         volume: 70,
         status: st,
         peak,
         restart_busy: busy,
-        rows: vec![row("phone", "iPhone", false, true), row("tab", "Pixel Tablet", true, true)],
+        rows: vec![row("phone", "Phone", false, true), row("tab", "Tablet", true, true)],
     }
 }
 
 fn states() -> Vec<(&'static str, Screen, bool)> {
     let idle_rows = vec![
-        row("fire", "Fire TV Stick 4K", true, false),
-        row("phone", "iPhone", false, false),
-        row("tab", "Pixel Tablet", true, false),
+        row("fire", "Living Room TV", true, false),
+        row("phone", "Phone", false, false),
+        row("tab", "Tablet", true, false),
     ];
     vec![
         ("Playing", current(status("", Tone::Normal, true), 0.6, false), false),
         ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false),
         ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false),
         ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false),
-        ("Switching", current(status("switching to iPhone", Tone::Progress, false), 0.4, false), false),
+        ("Switching", current(status("switching to Phone", Tone::Progress, false), 0.4, false), false),
         ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false),
         ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false),
         ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false),
-        ("Fire TV off", Screen::Nothing { status: Some(status("Fire TV Stick 4K is off here.", Tone::Normal, false)), rows: idle_rows }, false),
+        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is off here.", Tone::Normal, false)), rows: idle_rows }, false),
         ("Bluetooth off", Screen::NoBluetooth, false),
         ("No devices", Screen::NoDevices, false),
         ("Settings", Screen::NoDevices, true),

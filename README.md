@@ -1,12 +1,12 @@
 # audio-sink
 
-audio-sink turns a Windows PC into a Bluetooth speaker for a phone, tablet or Fire TV. It sits in the tray and keeps the connection working on its own.
+audio-sink turns a Windows PC into a Bluetooth speaker for any paired device that sends audio, like a TV stick or a phone. It sits in the tray and keeps the connection working on its own.
 
 It's a rewrite of [AudioPlaybackConnector](https://github.com/ysc3839/AudioPlaybackConnector) by ysc3839 and takes its behaviour from [AudioPlaybackConnector2](https://github.com/N0ahTM/AudioPlaybackConnector2) by N0ahTM. Both are MIT-licensed.
 
 ## What it does
 
-- Paired devices can connect on their own. Turn on the Fire TV and it plays through the PC without a click on the PC.
+- Paired devices can connect on their own. Start playing on the device and the sound comes out of the PC without a click on the PC.
 - If a device says it's playing but no sound reaches the PC, audio-sink restarts the audio path, up to three times, without reconnecting Bluetooth.
 - If the link drops, it tries again for about a minute, then waits for the device to come back.
 - Each device keeps its own volume, separate from the Windows volume, and gets it back every time it connects.
@@ -28,7 +28,7 @@ It starts with Windows from then on. To stop that, turn off **Start with Windows
 Click the tray icon to open the popup:
 
 - The device that's playing is at the top, with its volume, **Restart audio** and **Turn off**.
-- **Turn off** disconnects the device and stops it from reconnecting until you click **Turn on**, even after a restart. While it's off, a Fire TV uses its own speakers.
+- **Turn off** disconnects the device and stops it from reconnecting until you click **Turn on**, even after a restart. While it's off, the device plays through its own speakers or whatever else it's connected to.
 - Other paired devices are listed underneath. **Switch** moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.
 
 The band of dots under the title is a live sound meter. It moves while sound is coming through and goes flat when it isn't.

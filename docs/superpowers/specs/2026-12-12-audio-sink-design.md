@@ -4,13 +4,13 @@
 
 ## Why
 
-The owner's Fire TV Stick 4K plays through the speakers of their Windows PC over Bluetooth: the PC acts as an A2DP sink. Today that runs on ysc3839/AudioPlaybackConnector (v1), which has had no changes since 2020. With v1 the owner has to click the tray icon to connect, and sometimes the connection comes up with no sound. N0ahTM/AudioPlaybackConnector2 (v2) fixes those behaviours, but it's a ~36k-line C++26/WinUI 3/MSIX rewrite carrying Store and release machinery a one-person app doesn't need.
+The owner's Bluetooth sources (today mainly a Fire TV Stick 4K, but any paired device that sends audio) play through the speakers of their Windows PC: the PC acts as an A2DP sink. Today that runs on ysc3839/AudioPlaybackConnector (v1), which has had no changes since 2020. With v1 the owner has to click the tray icon to connect, and sometimes the connection comes up with no sound. N0ahTM/AudioPlaybackConnector2 (v2) fixes those behaviours, but it's a ~36k-line C++26/WinUI 3/MSIX rewrite carrying Store and release machinery a one-person app doesn't need.
 
 audio-sink is a private, owner-maintained rewrite: v2's behaviour, v1's size, and a fast custom UI. Success means the owner never has to open it for audio to work.
 
 ## Goals
 
-- The Fire TV connects by itself (incoming connections), with no click on the PC.
+- A paired device connects by itself (incoming connections), with no click on the PC.
 - No silent connections: detect "streaming but no sound" and restart the audio path automatically.
 - Recover from unexpected drops; quietly retry transient open failures.
 - Starts with Windows and connects the last device at startup.
@@ -33,7 +33,7 @@ audio-sink is a private, owner-maintained rewrite: v2's behaviour, v1's size, an
 
 - Windows 10 2004 (build 19041) or newer with an A2DP-capable Bluetooth adapter. The PC already advertises itself as a speaker (a registry Class-of-Device tweak, done outside this app).
 - One portable `.exe`, unsigned, run per user.
-- The owner works from a Mac. Day-to-day builds cross-compile there with `cargo-xwin`, and testing happens on the Windows PC with the Fire TV.
+- The owner works from a Mac. Day-to-day builds cross-compile there with `cargo-xwin`, and testing happens on the Windows PC with a real paired device.
 - Licences: v1 and v2 are both MIT. Keep both copyright notices in `LICENSE`/credits.
 
 ## Approaches considered
@@ -52,9 +52,9 @@ audio-sink is a private, owner-maintained rewrite: v2's behaviour, v1's size, an
 - **One source at a time; the playing one keeps it** (owner's decision). While a device is connected, every other device's connection is closed, so they can't connect. When the playing device stops, is switched away from or is turned off, every unblocked device listens again.
 - **Switching** (popup "Switch"): open the new device first, close the old one only once the new one is open, and show `◌ switching to <name>`. If the new one fails, the old one keeps playing.
 - **Startup:** listen as above, then try `OpenAsync()` on the last connected device unless it's blocked. If it isn't reachable (e.g. the TV is off), keep listening, with no error state.
-- **Turn off = disconnect and block.** The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the Fire TV uses its own audio output.
+- **Turn off = disconnect and block.** The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the device uses its own audio output.
 - **Turn on** (builder-check call): unblocks the device. If nothing is playing, it also connects it. If something is playing, the device just goes back to waiting its turn.
-- **The source goes away** (state goes `Closed` without the owner asking, e.g. the Fire TV turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try `OpenAsync()` a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the Fire TV reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.
+- **The source goes away** (state goes `Closed` without the owner asking, e.g. the device turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try `OpenAsync()` a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the device reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.
 - **Transient open failures** (`UnknownFailure`, notably `0x8007001F`, v2 issue #14): retried within the same short schedule.
 - **Sleep/resume:** close connections on suspend and restore the previous state on resume (`◌ resuming`).
 - **Bluetooth off or no adapter:** show it, and offer to open Bluetooth settings. Start listening again by itself when the radio comes back.
@@ -127,7 +127,7 @@ The four switches with one-line hints; links: Pair a new device (opens `ms-setti
 
 ### Tray icon
 
-A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber), and a problem that needs the owner (red: silence fix ran out of tries, Bluetooth off). A source going away is not a problem; the icon just returns to idle. The tooltip carries the state in words, e.g. `audio-sink: Fire TV Stick 4K playing`. Right-click opens a short menu: Open, Settings, Quit.
+A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber), and a problem that needs the owner (red: silence fix ran out of tries, Bluetooth off). A source going away is not a problem; the icon just returns to idle. The tooltip carries the state in words, e.g. `audio-sink: Living Room TV, playing`. Right-click opens a short menu: Open, Settings, Quit.
 
 ### Accessibility
 

@@ -211,11 +211,11 @@
 </ul>
 </nav>
 <h2 id="why">Why</h2>
-<p>The owner's Fire TV Stick 4K plays through the speakers of their Windows PC over Bluetooth: the PC acts as an A2DP sink. Today that runs on ysc3839/AudioPlaybackConnector (v1), which has had no changes since 2020. With v1 the owner has to click the tray icon to connect, and sometimes the connection comes up with no sound. N0ahTM/AudioPlaybackConnector2 (v2) fixes those behaviours, but it's a ~36k-line C++26/WinUI 3/MSIX rewrite carrying Store and release machinery a one-person app doesn't need.</p>
+<p>The owner's Bluetooth sources (today mainly a Fire TV Stick 4K, but any paired device that sends audio) play through the speakers of their Windows PC: the PC acts as an A2DP sink. Today that runs on ysc3839/AudioPlaybackConnector (v1), which has had no changes since 2020. With v1 the owner has to click the tray icon to connect, and sometimes the connection comes up with no sound. N0ahTM/AudioPlaybackConnector2 (v2) fixes those behaviours, but it's a ~36k-line C++26/WinUI 3/MSIX rewrite carrying Store and release machinery a one-person app doesn't need.</p>
 <p>audio-sink is a private, owner-maintained rewrite: v2's behaviour, v1's size, and a fast custom UI. Success means the owner never has to open it for audio to work.</p>
 <h2 id="goals">Goals</h2>
 <ul>
-<li>The Fire TV connects by itself (incoming connections), with no click on the PC.</li>
+<li>A paired device connects by itself (incoming connections), with no click on the PC.</li>
 <li>No silent connections: detect "streaming but no sound" and restart the audio path automatically.</li>
 <li>Recover from unexpected drops; quietly retry transient open failures.</li>
 <li>Starts with Windows and connects the last device at startup.</li>
@@ -238,7 +238,7 @@
 <ul>
 <li>Windows 10 2004 (build 19041) or newer with an A2DP-capable Bluetooth adapter. The PC already advertises itself as a speaker (a registry Class-of-Device tweak, done outside this app).</li>
 <li>One portable <code>.exe</code>, unsigned, run per user.</li>
-<li>The owner works from a Mac. Day-to-day builds cross-compile there with <code>cargo-xwin</code>, and testing happens on the Windows PC with the Fire TV.</li>
+<li>The owner works from a Mac. Day-to-day builds cross-compile there with <code>cargo-xwin</code>, and testing happens on the Windows PC with a real paired device.</li>
 <li>Licences: v1 and v2 are both MIT. Keep both copyright notices in <code>LICENSE</code>/credits.</li>
 </ul>
 <h2 id="approaches-considered">Approaches considered</h2>
@@ -275,9 +275,9 @@
 <li><strong>One source at a time; the playing one keeps it</strong> (owner's decision). While a device is connected, every other device's connection is closed, so they can't connect. When the playing device stops, is switched away from or is turned off, every unblocked device listens again.</li>
 <li><strong>Switching</strong> (popup "Switch"): open the new device first, close the old one only once the new one is open, and show <code>◌ switching to &lt;name&gt;</code>. If the new one fails, the old one keeps playing.</li>
 <li><strong>Startup:</strong> listen as above, then try <code>OpenAsync()</code> on the last connected device unless it's blocked. If it isn't reachable (e.g. the TV is off), keep listening, with no error state.</li>
-<li><strong>Turn off = disconnect and block.</strong> The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the Fire TV uses its own audio output.</li>
+<li><strong>Turn off = disconnect and block.</strong> The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the device uses its own audio output.</li>
 <li><strong>Turn on</strong> (builder-check call): unblocks the device. If nothing is playing, it also connects it. If something is playing, the device just goes back to waiting its turn.</li>
-<li><strong>The source goes away</strong> (state goes <code>Closed</code> without the owner asking, e.g. the Fire TV turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try <code>OpenAsync()</code> a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the Fire TV reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.</li>
+<li><strong>The source goes away</strong> (state goes <code>Closed</code> without the owner asking, e.g. the device turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try <code>OpenAsync()</code> a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the device reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.</li>
 <li><strong>Transient open failures</strong> (<code>UnknownFailure</code>, notably <code>0x8007001F</code>, v2 issue #14): retried within the same short schedule.</li>
 <li><strong>Sleep/resume:</strong> close connections on suspend and restore the previous state on resume (<code>◌ resuming</code>).</li>
 <li><strong>Bluetooth off or no adapter:</strong> show it, and offer to open Bluetooth settings. Start listening again by itself when the radio comes back.</li>
@@ -398,7 +398,7 @@
 <h3 id="settings-gear-replaces-the-popup-content-back-button-returns">Settings (gear; replaces the popup content, back button returns)</h3>
 <p>The four switches with one-line hints; links: Pair a new device (opens <code>ms-settings:bluetooth</code>), Open log folder, Quit audio-sink; a credits/version line.</p>
 <h3 id="tray-icon">Tray icon</h3>
-<p>A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber), and a problem that needs the owner (red: silence fix ran out of tries, Bluetooth off). A source going away is not a problem; the icon just returns to idle. The tooltip carries the state in words, e.g. <code>audio-sink: Fire TV Stick 4K playing</code>. Right-click opens a short menu: Open, Settings, Quit.</p>
+<p>A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber), and a problem that needs the owner (red: silence fix ran out of tries, Bluetooth off). A source going away is not a problem; the icon just returns to idle. The tooltip carries the state in words, e.g. <code>audio-sink: Living Room TV, playing</code>. Right-click opens a short menu: Open, Settings, Quit.</p>
 <h3 id="accessibility">Accessibility</h3>
 <ul>
 <li>egui's AccessKit integration on. Every control is labelled; status lines get word-only labels (no "dotted circle"/"multiplication sign"); the dither band is hidden from AccessKit because the status text carries its meaning; truncated names keep their full name in the label.</li>
