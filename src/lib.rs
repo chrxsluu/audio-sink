@@ -8,6 +8,7 @@ pub mod recovery;
 pub mod settings;
 pub mod speaker_class;
 pub mod ui;
+pub mod version_info;
 pub mod view;
 #[cfg(windows)]
 pub mod win;

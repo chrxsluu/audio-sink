@@ -119,9 +119,23 @@ mod windows_main {
         if let Some(target) = audio_sink::speaker_class::parse_helper_args(&args) {
             std::process::exit(if audio_sink::win::bt_class::write(target) { 0 } else { 1 });
         }
-        let Some(instance) = system::single_instance() else { return Ok(()) };
+        let default_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            system::log(&format!("panic: {info}"));
+            default_hook(info);
+        }));
+        let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+        let how = if args.iter().any(|a| a == "--startup") { "at sign-in" } else { "by hand" };
+        system::log(&format!("launch v{VERSION} {how}: {exe}"));
+        let Some(instance) = system::single_instance() else {
+            system::log("already running, showing the popup of the running copy");
+            return Ok(());
+        };
         let settings = settings::load(&settings::data_dir().join("settings.json"));
-        let _ = system::set_run_at_startup(settings.start_with_windows);
+        match system::set_run_at_startup(settings.start_with_windows) {
+            Ok(()) => system::log(&format!("start with Windows: {}", if settings.start_with_windows { "on" } else { "off" })),
+            Err(e) => system::log(&format!("start with Windows could not be set: {e}")),
+        }
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title("audio-sink")
@@ -134,7 +148,7 @@ mod windows_main {
                 .with_visible(false),
             ..Default::default()
         };
-        eframe::run_native(
+        let result = eframe::run_native(
             "audio-sink",
             options,
             Box::new(move |cc| {
@@ -193,7 +207,11 @@ mod windows_main {
                     window_start: std::time::Instant::now(),
                 }))
             }),
-        )
+        );
+        if let Err(e) = &result {
+            system::log(&format!("window failed to open: {e}"));
+        }
+        result
     }
 }
 

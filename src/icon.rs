@@ -70,7 +70,7 @@ fn dib(size: usize, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
-fn resource(out: &mut Vec<u8>, kind: u16, id: u16, flags: u16, data: &[u8]) {
+pub fn resource(out: &mut Vec<u8>, kind: u16, id: u16, flags: u16, data: &[u8]) {
     out.extend((data.len() as u32).to_le_bytes());
     out.extend(32u32.to_le_bytes());
     for v in [0xFFFFu16, kind, 0xFFFF, id] {

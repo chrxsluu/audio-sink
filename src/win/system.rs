@@ -58,7 +58,7 @@ pub fn set_run_at_startup(enabled: bool) -> io::Result<()> {
     unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, run, None, KEY_SET_VALUE, &mut key) }.ok().map_err(io::Error::other)?;
     let result = if enabled {
         let exe = std::env::current_exe()?;
-        let value: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+        let value: Vec<u16> = format!("\"{}\" --startup", exe.display()).encode_utf16().chain([0]).collect();
         let bytes = unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), value.len() * 2) };
         unsafe { RegSetValueExW(key, w!("audio-sink"), None, REG_SZ, Some(bytes)) }.ok()
     } else {
