@@ -1,0 +1,440 @@
+pub mod glyphs;
+pub mod theme;
+
+use crate::dither::meter_mask;
+use crate::settings::Settings;
+use crate::view::{Row, RowAction, Screen, Status, Tone};
+use egui::{
+    Align2, Color32, ColorImage, FontId, Key, Painter, Rect, Response, Role, Sense, Shape, Stroke, TextureHandle,
+    TextureOptions, Ui, WidgetInfo, pos2, vec2,
+};
+use theme::{AMBER, BG, INK, MUTE, PAD, PAPER, RED};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiCommand {
+    Switch(String),
+    Connect(String),
+    TurnOff(String),
+    TurnOn(String),
+    SetVolume(String, u8),
+    RestartAudio,
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
+    OpenBluetoothSettings,
+    OpenLogFolder,
+    Quit,
+    Close,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Main,
+    Settings,
+}
+
+const METER_CELLS: (usize, usize) = (170, 9);
+const MAX_ROWS: usize = 6;
+
+pub struct Popup {
+    page: Page,
+    level: f32,
+    t: f32,
+    meter: Option<TextureHandle>,
+    pub animate: bool,
+}
+
+impl Default for Popup {
+    fn default() -> Self {
+        Popup { page: Page::Main, level: 0.0, t: 0.0, meter: None, animate: true }
+    }
+}
+
+impl Popup {
+    pub fn open_settings(&mut self) {
+        self.page = Page::Settings;
+    }
+
+    pub fn reset(&mut self) {
+        self.page = Page::Main;
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, version: &str) -> Vec<UiCommand> {
+        let mut cmds = Vec::new();
+        if ui.input(|i| i.key_pressed(Key::Escape)) {
+            if self.page == Page::Settings {
+                self.page = Page::Main;
+            } else {
+                cmds.push(UiCommand::Close);
+            }
+        }
+        egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 }).show(ui, |ui| {
+            ui.set_width(theme::WIDTH - 2.0 * PAD);
+            ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+            match self.page {
+                Page::Main => self.main(ui, screen, &mut cmds),
+                Page::Settings => self.settings(ui, settings, version, &mut cmds),
+            }
+        });
+        cmds
+    }
+
+    fn main(&mut self, ui: &mut Ui, screen: &Screen, cmds: &mut Vec<UiCommand>) {
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("audio-sink").font(theme::strong(14.0)));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_button(ui, "Settings", glyphs::gear).clicked() {
+                    self.page = Page::Settings;
+                }
+            });
+        });
+        ui.add_space(10.0);
+        let peak = if let Screen::Current { peak, .. } = screen { *peak } else { 0.0 };
+        self.meter(ui, peak);
+        ui.add_space(14.0);
+        match screen {
+            Screen::NoBluetooth => {
+                status_line(ui, &Status { text: "Bluetooth is off".into(), tone: Tone::Problem, chip: false, a11y: "Bluetooth is off".into() });
+                ui.add_space(16.0);
+                if button(ui, "Open Bluetooth settings", false, ui.available_width()).clicked() {
+                    cmds.push(UiCommand::OpenBluetoothSettings);
+                }
+            }
+            Screen::NoDevices => {
+                ui.label(egui::RichText::new("No paired sources").font(theme::strong(20.0)).color(MUTE));
+                ui.add_space(16.0);
+                if button(ui, "Pair a device", false, ui.available_width()).clicked() {
+                    cmds.push(UiCommand::OpenBluetoothSettings);
+                }
+            }
+            Screen::Nothing { status, rows } => {
+                ui.label(egui::RichText::new("Nothing playing").font(theme::strong(20.0)).color(MUTE));
+                if let Some(status) = status {
+                    ui.add_space(2.0);
+                    status_line(ui, status);
+                }
+                ui.add_space(18.0);
+                device_rows(ui, "Sources", rows, cmds);
+            }
+            Screen::Current { id, name, volume, status, restart_busy, rows, .. } => {
+                truncated(ui, name, theme::strong(20.0), INK);
+                ui.add_space(2.0);
+                status_line(ui, status);
+                ui.add_space(16.0);
+                if let Some(v) = volume_slider(ui, *volume, name) {
+                    cmds.push(UiCommand::SetVolume(id.clone(), v));
+                }
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    let w = (ui.available_width() - 8.0) / 2.0;
+                    let label = if *restart_busy { "Restarting…" } else { "Restart audio" };
+                    if button(ui, label, *restart_busy, w).clicked() && !restart_busy {
+                        cmds.push(UiCommand::RestartAudio);
+                    }
+                    if button(ui, "Turn off", false, w).clicked() {
+                        cmds.push(UiCommand::TurnOff(id.clone()));
+                    }
+                });
+                if !rows.is_empty() {
+                    ui.add_space(18.0);
+                    device_rows(ui, "Switch to", rows, cmds);
+                }
+            }
+        }
+    }
+
+    fn meter(&mut self, ui: &mut Ui, peak: f32) {
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
+        let full = rect.expand2(vec2(PAD, 0.0));
+        let target = (peak * 1.4).min(1.0);
+        self.level = if self.animate { target.max(self.level * 0.85) } else { target };
+        if self.level < 0.01 {
+            self.level = 0.0;
+        }
+        if self.animate {
+            self.t += ui.input(|i| i.stable_dt).min(0.1) * 4.0;
+        }
+        let (w, h) = METER_CELLS;
+        let mask = meter_mask(w, h, self.level, self.t);
+        let pixels = mask.iter().map(|lit| if *lit { INK } else { BG }).collect();
+        let image = ColorImage::new([w, h], pixels);
+        match &mut self.meter {
+            Some(tex) => tex.set(image, TextureOptions::NEAREST),
+            None => self.meter = Some(ui.ctx().load_texture("meter", image, TextureOptions::NEAREST)),
+        }
+        if let Some(tex) = &self.meter {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            ui.painter().with_clip_rect(full).image(tex.id(), full, uv, Color32::WHITE);
+        }
+        if self.animate && self.level > 0.0 {
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn settings(&mut self, ui: &mut Ui, settings: &Settings, version: &str, cmds: &mut Vec<UiCommand>) {
+        ui.horizontal(|ui| {
+            if icon_button(ui, "Back", glyphs::back).clicked() {
+                self.page = Page::Main;
+            }
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new("Settings").font(theme::strong(14.0)));
+        });
+        ui.add_space(14.0);
+        let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence);
+        let options: [(&mut bool, &str, &str); 4] = [
+            (&mut s.0, "Start with Windows", "Runs in the tray when you sign in."),
+            (&mut s.1, "Let devices connect on their own", "Fire TV can start playing here without a click on the PC."),
+            (&mut s.2, "Reconnect after a drop", "Tries again for about a minute if the link drops."),
+            (&mut s.3, "Fix silent audio", "Restarts the sound when a device says it's playing but nothing comes through."),
+        ];
+        let mut changed = false;
+        dotted_hline(ui.painter(), ui.cursor().min.x, ui.cursor().min.x + ui.available_width(), ui.cursor().min.y);
+        for (value, title, hint) in options {
+            changed |= checkbox(ui, value, title, hint);
+        }
+        if changed {
+            cmds.push(UiCommand::SetSwitches {
+                start_with_windows: s.0,
+                allow_incoming: s.1,
+                reconnect: s.2,
+                fix_silence: s.3,
+            });
+        }
+        ui.add_space(14.0);
+        for (label, cmd) in [
+            ("Pair a new device", UiCommand::OpenBluetoothSettings),
+            ("Open log folder", UiCommand::OpenLogFolder),
+            ("Quit audio-sink", UiCommand::Quit),
+        ] {
+            if link(ui, label).clicked() {
+                cmds.push(cmd);
+            }
+            ui.add_space(6.0);
+        }
+        ui.add_space(10.0);
+        ui.label(
+            egui::RichText::new(format!(
+                "v{version} · based on AudioPlaybackConnector (ysc3839) and AudioPlaybackConnector2 (N0ahTM), MIT"
+            ))
+            .font(theme::small())
+            .color(MUTE),
+        );
+    }
+}
+
+fn dotted_hline(painter: &Painter, x0: f32, x1: f32, y: f32) {
+    painter.extend(Shape::dotted_line(&[pos2(x0, y + 0.5), pos2(x1, y + 0.5)], INK, 2.0, 0.5));
+}
+
+fn dotted_rect(painter: &Painter, r: Rect, color: Color32) {
+    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    painter.extend(Shape::dotted_line(&pts.map(|p| p + vec2(0.5, 0.5)), color, 2.0, 0.5));
+}
+
+fn focus_ring(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(response.rect.expand(3.0), 0.0, Stroke::new(2.0, INK), egui::StrokeKind::Middle);
+    }
+}
+
+fn button(ui: &mut Ui, label: &str, filled: bool, width: f32) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    let painter = ui.painter();
+    if filled {
+        painter.rect_filled(rect, 0.0, INK);
+    } else if response.hovered() {
+        painter.rect_stroke(rect.shrink(0.5), 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Middle);
+    } else {
+        dotted_rect(painter, rect.shrink(0.5), INK);
+    }
+    let color = if filled { BG } else { INK };
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, theme::body(), color);
+    focus_ring(ui, &response);
+    response
+}
+
+fn icon_button(ui: &mut Ui, label: &str, draw: fn(&Painter, Rect, Color32)) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if response.hovered() {
+        ui.painter().rect_stroke(rect.shrink(0.5), 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Middle);
+    } else {
+        dotted_rect(ui.painter(), rect.shrink(0.5), INK);
+    }
+    draw(ui.painter(), rect, INK);
+    focus_ring(ui, &response);
+    response
+}
+
+fn link(ui: &mut Ui, label: &str) -> Response {
+    let galley = ui.painter().layout_no_wrap(label.into(), theme::body(), MUTE);
+    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 4.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, label));
+    let color = if response.hovered() || response.has_focus() { INK } else { MUTE };
+    ui.painter().text(rect.left_top(), Align2::LEFT_TOP, label, theme::body(), color);
+    let y = rect.top() + galley.size().y + 1.5;
+    ui.painter().line_segment([pos2(rect.left(), y), pos2(rect.left() + galley.size().x, y)], Stroke::new(1.0, color));
+    focus_ring(ui, &response);
+    response
+}
+
+fn tone_color(tone: Tone) -> Color32 {
+    match tone {
+        Tone::Normal => MUTE,
+        Tone::Progress => AMBER,
+        Tone::Problem => RED,
+    }
+}
+
+fn glyph(painter: &Painter, tone: Tone, center: egui::Pos2) {
+    match tone {
+        Tone::Progress => glyphs::ring(painter, center, 4.5, AMBER),
+        Tone::Problem => glyphs::cross(painter, center, 3.5, RED),
+        Tone::Normal => {}
+    }
+}
+
+fn status_line(ui: &mut Ui, status: &Status) {
+    let response = ui
+        .horizontal(|ui| {
+            if status.chip {
+                let galley = ui.painter().layout_no_wrap("PLAYING".into(), theme::strong(12.0), BG);
+                let (rect, _) = ui.allocate_exact_size(galley.size() + vec2(12.0, 2.0), Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, PAPER);
+                ui.painter().galley(rect.min + vec2(6.0, 1.0), galley, BG);
+                ui.add_space(2.0);
+            }
+            if status.tone != Tone::Normal {
+                let (rect, _) = ui.allocate_exact_size(vec2(12.0, 18.0), Sense::hover());
+                glyph(ui.painter(), status.tone, rect.center());
+            }
+            if !status.text.is_empty() {
+                ui.label(egui::RichText::new(&status.text).font(theme::body()).color(tone_color(status.tone)));
+            }
+        })
+        .response;
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &status.a11y));
+}
+
+fn truncated(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
+    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width());
+    let galley = ui.painter().layout_job(job);
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    ui.painter().galley(rect.min, galley, color);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+}
+
+fn volume_slider(ui: &mut Ui, value: u8, name: &str) -> Option<u8> {
+    let mut out = None;
+    ui.horizontal(|ui| {
+        let width = ui.available_width() - 40.0;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click_and_drag());
+        let mut v = value as i32;
+        if let Some(p) = response.interact_pointer_pos()
+            && (response.dragged() || response.clicked())
+        {
+            v = (((p.x - rect.left()) / rect.width()) * 100.0).round() as i32;
+        }
+        if response.has_focus() {
+            ui.input(|i| {
+                for (key, delta) in [(Key::ArrowRight, 1), (Key::ArrowUp, 1), (Key::ArrowLeft, -1), (Key::ArrowDown, -1), (Key::PageUp, 10), (Key::PageDown, -10)] {
+                    if i.key_pressed(key) {
+                        v += delta;
+                    }
+                }
+                if i.key_pressed(Key::Home) {
+                    v = 0;
+                }
+                if i.key_pressed(Key::End) {
+                    v = 100;
+                }
+            });
+        }
+        let v = v.clamp(0, 100) as u8;
+        if v != value {
+            out = Some(v);
+        }
+        response.widget_info(|| WidgetInfo::slider(true, v as f64, format!("{name} volume")));
+        let painter = ui.painter();
+        let y = rect.center().y;
+        painter.extend(Shape::dotted_line(&[pos2(rect.left(), y + 0.5), pos2(rect.right(), y + 0.5)], INK, 2.0, 0.5));
+        let x = rect.left() + rect.width() * v as f32 / 100.0;
+        painter.rect_filled(Rect::from_min_max(pos2(rect.left(), y - 1.0), pos2(x, y + 2.0)), 0.0, INK);
+        painter.rect_filled(Rect::from_center_size(pos2(x, y), vec2(10.0, 16.0)), 0.0, INK);
+        focus_ring(ui, &response);
+        let (num, _) = ui.allocate_exact_size(vec2(32.0, 22.0), Sense::hover());
+        ui.painter().text(num.right_center(), Align2::RIGHT_CENTER, v.to_string(), theme::strong(14.0), INK);
+    });
+    out
+}
+
+fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>) {
+    ui.label(egui::RichText::new(title).font(theme::small()).color(MUTE));
+    ui.add_space(6.0);
+    let mut draw = |ui: &mut Ui| {
+        let (x0, x1) = (ui.cursor().min.x, ui.cursor().min.x + ui.available_width());
+        dotted_hline(ui.painter(), x0, x1, ui.cursor().min.y);
+        for row in rows {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let action = match row.action {
+                    RowAction::Switch => "Switch",
+                    RowAction::Connect => "Connect",
+                    RowAction::TurnOn => "Turn on",
+                };
+                let right = 140.0;
+                ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| truncated(ui, &row.name, theme::body(), INK));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let label = format!("{action} {}", row.name);
+                    let r = link(ui, action);
+                    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
+                    if r.clicked() {
+                        cmds.push(match row.action {
+                            RowAction::Switch => UiCommand::Switch(row.id.clone()),
+                            RowAction::Connect => UiCommand::Connect(row.id.clone()),
+                            RowAction::TurnOn => UiCommand::TurnOn(row.id.clone()),
+                        });
+                    }
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(&row.status).font(theme::body()).color(tone_color(row.tone)));
+                    if row.tone != Tone::Normal {
+                        let (rect, _) = ui.allocate_exact_size(vec2(12.0, 18.0), Sense::hover());
+                        glyph(ui.painter(), row.tone, rect.center());
+                    }
+                });
+            });
+            ui.add_space(8.0);
+            dotted_hline(ui.painter(), x0, x1, ui.cursor().min.y);
+        }
+    };
+    if rows.len() > MAX_ROWS {
+        egui::ScrollArea::vertical().max_height(MAX_ROWS as f32 * 37.0).show(ui, draw);
+    } else {
+        draw(ui);
+    }
+}
+
+fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
+    let top = ui.cursor().min.y;
+    let width = ui.available_width();
+    let hint_galley = ui.painter().layout(hint.into(), theme::small(), MUTE, width - 28.0);
+    let height = 10.0 + 18.0 + hint_galley.size().y + 10.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    if response.clicked() {
+        *value = !*value;
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *value, title));
+    let painter = ui.painter();
+    let bx = Rect::from_min_size(pos2(rect.left(), top + 12.0), vec2(16.0, 16.0));
+    painter.rect_stroke(bx, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+    if *value {
+        painter.rect_filled(bx.shrink(4.0), 0.0, INK);
+    }
+    painter.text(pos2(rect.left() + 28.0, top + 10.0), Align2::LEFT_TOP, title, theme::body(), INK);
+    painter.galley(pos2(rect.left() + 28.0, top + 30.0), hint_galley, MUTE);
+    dotted_hline(painter, rect.left(), rect.right(), rect.bottom() - 1.0);
+    if response.has_focus() {
+        painter.rect_stroke(bx.expand(3.0), 0.0, Stroke::new(2.0, INK), egui::StrokeKind::Middle);
+    }
+    response.clicked()
+}

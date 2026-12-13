@@ -1,0 +1,139 @@
+use audio_sink::settings::Settings;
+use audio_sink::ui::{Popup, theme};
+use audio_sink::view::{Row, RowAction, Screen, Status, Tone};
+use std::io::Write;
+
+fn row(id: &str, name: &str, off: bool, playing: bool) -> Row {
+    Row {
+        id: id.into(),
+        name: name.into(),
+        status: if off { "off" } else { "ready" }.into(),
+        tone: if off { Tone::Problem } else { Tone::Normal },
+        action: if off {
+            RowAction::TurnOn
+        } else if playing {
+            RowAction::Switch
+        } else {
+            RowAction::Connect
+        },
+    }
+}
+
+fn status(text: &str, tone: Tone, chip: bool) -> Status {
+    Status { text: text.into(), tone, chip, a11y: text.into() }
+}
+
+fn current(st: Status, peak: f32, busy: bool) -> Screen {
+    Screen::Current {
+        id: "fire".into(),
+        name: "Fire TV Stick 4K".into(),
+        volume: 70,
+        status: st,
+        peak,
+        restart_busy: busy,
+        rows: vec![row("phone", "iPhone", false, true), row("tab", "Pixel Tablet", true, true)],
+    }
+}
+
+fn states() -> Vec<(&'static str, Screen, bool)> {
+    let idle_rows = vec![
+        row("fire", "Fire TV Stick 4K", true, false),
+        row("phone", "iPhone", false, false),
+        row("tab", "Pixel Tablet", true, false),
+    ];
+    vec![
+        ("Playing", current(status("", Tone::Normal, true), 0.6, false), false),
+        ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false),
+        ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false),
+        ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false),
+        ("Switching", current(status("switching to iPhone", Tone::Progress, false), 0.4, false), false),
+        ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false),
+        ("Fire TV off", Screen::Nothing { status: Some(status("Fire TV Stick 4K is off here.", Tone::Normal, false)), rows: idle_rows }, false),
+        ("Bluetooth off", Screen::NoBluetooth, false),
+        ("No devices", Screen::NoDevices, false),
+        ("Settings", Screen::NoDevices, true),
+    ]
+}
+
+struct Preview {
+    popups: Vec<Popup>,
+    frame: u32,
+    out: Option<String>,
+}
+
+impl eframe::App for Preview {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.frame += 1;
+        let settings = Settings::default();
+        egui::Frame::new().fill(egui::Color32::from_gray(27)).inner_margin(16).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
+            let all = states();
+            let mut popups = self.popups.iter_mut();
+            for chunk in all.chunks(5) {
+                ui.horizontal_top(|ui| {
+                    for (name, screen, _) in chunk {
+                        let popup = popups.next().unwrap();
+                        ui.vertical(|ui| {
+                            ui.set_width(theme::WIDTH);
+                            ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
+                            ui.add_space(4.0);
+                            popup.show(ui, screen, &settings, "0.1.0");
+                        });
+                    }
+                });
+            }
+        });
+        if self.frame == 8
+            && let Some(out) = self.out.clone()
+        {
+            let ctx2 = ctx.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |image| {
+                save_png(&image, &out);
+                ctx2.send_viewport_cmd(egui::ViewportCommand::Close);
+                ctx2.request_repaint();
+            })));
+        }
+        ctx.request_repaint();
+    }
+}
+
+fn save_png(image: &egui::ColorImage, out: &str) {
+    let [w, h] = image.resolution();
+    let raw: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_array()).collect();
+    let mut ffmpeg = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{w}x{h}"), "-i", "-", out])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("ffmpeg");
+    ffmpeg.stdin.take().unwrap().write_all(&raw).unwrap();
+    ffmpeg.wait().unwrap();
+}
+
+fn main() -> eframe::Result {
+    let out = std::env::args().nth(1);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_title("audio-sink preview").with_inner_size([1840.0, 1040.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "audio-sink preview",
+        options,
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx);
+            cc.egui_ctx.set_zoom_factor(0.68);
+            let popups = states()
+                .iter()
+                .map(|(_, _, settings)| {
+                    let mut p = Popup::default();
+                    p.animate = false;
+                    if *settings {
+                        p.open_settings();
+                    }
+                    p
+                })
+                .collect();
+            Ok(Box::new(Preview { popups, frame: 0, out }))
+        }),
+    )
+}
