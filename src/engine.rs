@@ -1,0 +1,661 @@
+use crate::settings::Settings;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+
+pub const RETRY_SCHEDULE: [Duration; 4] =
+    [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)];
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    Startup,
+    DeviceAdded { id: String, name: String },
+    DeviceRemoved { id: String },
+    Opened { id: String },
+    OpenFailed { id: String },
+    Closed { id: String },
+    Switch { id: String },
+    Connect { id: String },
+    TurnOff { id: String },
+    TurnOn { id: String },
+    SetVolume { id: String, volume: u8 },
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
+    Radio { on: bool },
+    Suspend,
+    Resume,
+    Tick,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Listen { id: String },
+    Open { id: String },
+    Close { id: String },
+    ApplyVolume { id: String, volume: u8 },
+    Save,
+    SetStartup { enabled: bool },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Activity {
+    Idle,
+    Playing,
+    Switching { to: String },
+    Reconnecting { attempt: u8 },
+    Resuming,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conn {
+    Listening,
+    Opening,
+    Open,
+}
+
+struct Retry {
+    id: String,
+    attempt: usize,
+    due: Option<Instant>,
+}
+
+pub struct Engine {
+    settings: Settings,
+    present: BTreeMap<String, String>,
+    conns: BTreeMap<String, Conn>,
+    requested_close: BTreeSet<String>,
+    playing: Option<String>,
+    switch_from: Option<String>,
+    activity: Activity,
+    retry: Option<Retry>,
+    startup_open: Option<String>,
+    resume_target: Option<String>,
+    radio_on: bool,
+    started: bool,
+}
+
+impl Engine {
+    pub fn new(settings: Settings) -> Self {
+        Engine {
+            settings,
+            present: BTreeMap::new(),
+            conns: BTreeMap::new(),
+            requested_close: BTreeSet::new(),
+            playing: None,
+            switch_from: None,
+            activity: Activity::Idle,
+            retry: None,
+            startup_open: None,
+            resume_target: None,
+            radio_on: true,
+            started: false,
+        }
+    }
+
+    pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        match input {
+            Input::Startup => self.start(&mut fx),
+            Input::DeviceAdded { id, name } => {
+                let entry = self.settings.devices.entry(id.clone()).or_default();
+                if entry.name != name {
+                    entry.name = name.clone();
+                    fx.push(Effect::Save);
+                }
+                self.present.insert(id.clone(), name);
+                if self.startup_open.as_deref() == Some(id.as_str()) && self.playing.is_none() && !self.blocked(&id) {
+                    self.startup_open = None;
+                    self.open(&id, &mut fx);
+                } else {
+                    self.listen_all(&mut fx);
+                }
+            }
+            Input::DeviceRemoved { id } => {
+                self.present.remove(&id);
+                self.close(&id, &mut fx);
+                if self.retry.as_ref().is_some_and(|r| r.id == id) {
+                    self.retry = None;
+                    self.activity = Activity::Idle;
+                }
+                if self.playing.as_deref() == Some(id.as_str()) {
+                    self.playing = None;
+                    self.activity = Activity::Idle;
+                    self.listen_all(&mut fx);
+                }
+            }
+            Input::Opened { id } => self.opened(id, &mut fx),
+            Input::OpenFailed { id } => {
+                self.conns.remove(&id);
+                if self.switching_to(&id) {
+                    self.switch_from = None;
+                    self.activity = Activity::Playing;
+                } else if self.playing.is_none() {
+                    self.schedule_retry(&id, now);
+                    self.listen_all(&mut fx);
+                }
+            }
+            Input::Closed { id } => {
+                if self.requested_close.remove(&id) {
+                    return fx;
+                }
+                self.conns.remove(&id);
+                if self.playing.as_deref() == Some(id.as_str()) {
+                    self.playing = None;
+                    self.activity = Activity::Idle;
+                    if self.settings.reconnect {
+                        self.retry = Some(Retry { id: id.clone(), attempt: 0, due: None });
+                        self.schedule_retry(&id, now);
+                    }
+                    self.listen_all(&mut fx);
+                }
+            }
+            Input::Switch { id } => match self.playing.clone() {
+                Some(from) if from != id => {
+                    self.switch_from = Some(from);
+                    self.activity = Activity::Switching { to: id.clone() };
+                    self.open(&id, &mut fx);
+                }
+                Some(_) => {}
+                None => self.open(&id, &mut fx),
+            },
+            Input::Connect { id } => {
+                if self.playing.is_none() {
+                    self.open(&id, &mut fx);
+                }
+            }
+            Input::TurnOff { id } => {
+                self.settings.devices.entry(id.clone()).or_default().blocked = true;
+                fx.push(Effect::Save);
+                self.close(&id, &mut fx);
+                if self.retry.as_ref().is_some_and(|r| r.id == id) {
+                    self.retry = None;
+                    self.activity = Activity::Idle;
+                }
+                if self.playing.as_deref() == Some(id.as_str()) {
+                    self.playing = None;
+                    self.activity = Activity::Idle;
+                }
+                self.listen_all(&mut fx);
+            }
+            Input::TurnOn { id } => {
+                self.settings.devices.entry(id.clone()).or_default().blocked = false;
+                fx.push(Effect::Save);
+                if self.playing.is_none() && self.present.contains_key(&id) {
+                    self.open(&id, &mut fx);
+                }
+            }
+            Input::SetVolume { id, volume } => {
+                self.settings.devices.entry(id.clone()).or_default().volume = volume;
+                if self.playing.as_deref() == Some(id.as_str()) {
+                    fx.push(Effect::ApplyVolume { id, volume });
+                }
+                fx.push(Effect::Save);
+            }
+            Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
+                let s = &mut self.settings;
+                let startup_changed = s.start_with_windows != start_with_windows;
+                let incoming_changed = s.allow_incoming != allow_incoming;
+                s.start_with_windows = start_with_windows;
+                s.allow_incoming = allow_incoming;
+                s.reconnect = reconnect;
+                s.fix_silence = fix_silence;
+                fx.push(Effect::Save);
+                if startup_changed {
+                    fx.push(Effect::SetStartup { enabled: start_with_windows });
+                }
+                if incoming_changed && !allow_incoming {
+                    let listeners: Vec<String> =
+                        self.conns.iter().filter(|(_, c)| **c == Conn::Listening).map(|(i, _)| i.clone()).collect();
+                    for id in listeners {
+                        self.close(&id, &mut fx);
+                    }
+                } else if incoming_changed {
+                    self.listen_all(&mut fx);
+                }
+            }
+            Input::Radio { on: false } => {
+                self.radio_on = false;
+                self.conns.clear();
+                self.requested_close.clear();
+                self.playing = None;
+                self.switch_from = None;
+                self.retry = None;
+                self.activity = Activity::Idle;
+                self.ignore_closes();
+            }
+            Input::Radio { on: true } => {
+                self.radio_on = true;
+                self.requested_close.clear();
+                self.start(&mut fx);
+            }
+            Input::Suspend => {
+                self.resume_target = self.playing.take();
+                self.switch_from = None;
+                self.retry = None;
+                self.activity = Activity::Idle;
+                let ids: Vec<String> = self.conns.keys().cloned().collect();
+                for id in ids {
+                    self.close(&id, &mut fx);
+                }
+            }
+            Input::Resume => {
+                self.listen_all(&mut fx);
+                if let Some(id) = self.resume_target.take() {
+                    self.activity = Activity::Resuming;
+                    self.open(&id, &mut fx);
+                }
+            }
+            Input::Tick => {
+                if let Some(r) = self.retry.as_mut()
+                    && r.due.is_some_and(|d| d <= now)
+                {
+                    r.due = None;
+                    let id = r.id.clone();
+                    if self.playing.is_none() && !self.blocked(&id) {
+                        self.open(&id, &mut fx);
+                    }
+                }
+            }
+        }
+        fx
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    pub fn playing(&self) -> Option<&str> {
+        self.playing.as_deref()
+    }
+
+    pub fn activity(&self) -> &Activity {
+        &self.activity
+    }
+
+    pub fn radio_on(&self) -> bool {
+        self.radio_on
+    }
+
+    pub fn devices(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        let mut rows: Vec<(&str, &str, bool)> =
+            self.present.iter().map(|(id, name)| (id.as_str(), name.as_str(), self.blocked(id))).collect();
+        rows.sort_by_key(|(_, name, _)| name.to_lowercase());
+        rows.into_iter()
+    }
+
+    fn blocked(&self, id: &str) -> bool {
+        self.settings.devices.get(id).is_some_and(|d| d.blocked)
+    }
+
+    fn switching_to(&self, id: &str) -> bool {
+        matches!(&self.activity, Activity::Switching { to } if to == id)
+    }
+
+    fn start(&mut self, fx: &mut Vec<Effect>) {
+        self.started = true;
+        self.activity = Activity::Idle;
+        self.listen_all(fx);
+        if let Some(last) = self.settings.last_device.clone().filter(|d| !self.blocked(d)) {
+            if self.present.contains_key(&last) {
+                self.open(&last, fx);
+            } else {
+                self.startup_open = Some(last);
+            }
+        }
+    }
+
+    fn listen_all(&mut self, fx: &mut Vec<Effect>) {
+        if !self.started || !self.settings.allow_incoming || self.playing.is_some() || !self.radio_on {
+            return;
+        }
+        let ids: Vec<String> = self
+            .present
+            .keys()
+            .filter(|id| !self.blocked(id) && !self.conns.contains_key(*id))
+            .cloned()
+            .collect();
+        for id in ids {
+            self.requested_close.remove(&id);
+            self.conns.insert(id.clone(), Conn::Listening);
+            fx.push(Effect::Listen { id });
+        }
+    }
+
+    fn open(&mut self, id: &str, fx: &mut Vec<Effect>) {
+        self.requested_close.remove(id);
+        self.conns.insert(id.to_string(), Conn::Opening);
+        fx.push(Effect::Open { id: id.to_string() });
+    }
+
+    fn close(&mut self, id: &str, fx: &mut Vec<Effect>) {
+        if self.conns.remove(id).is_some() {
+            self.requested_close.insert(id.to_string());
+            fx.push(Effect::Close { id: id.to_string() });
+        }
+    }
+
+    fn ignore_closes(&mut self) {
+        self.requested_close.extend(self.present.keys().cloned());
+    }
+
+    fn schedule_retry(&mut self, id: &str, now: Instant) {
+        let retry = self.retry.get_or_insert(Retry { id: id.to_string(), attempt: 0, due: None });
+        if retry.id != id {
+            return;
+        }
+        if retry.attempt >= RETRY_SCHEDULE.len() {
+            self.retry = None;
+            self.activity = Activity::Idle;
+            return;
+        }
+        retry.due = Some(now + RETRY_SCHEDULE[retry.attempt]);
+        retry.attempt += 1;
+        self.activity = Activity::Reconnecting { attempt: retry.attempt as u8 };
+    }
+
+    fn opened(&mut self, id: String, fx: &mut Vec<Effect>) {
+        if self.switching_to(&id) {
+            if let Some(from) = self.switch_from.take() {
+                self.close(&from, fx);
+            }
+        } else if self.playing.as_ref().is_some_and(|p| *p != id) {
+            self.conns.remove(&id);
+            self.requested_close.insert(id.clone());
+            fx.push(Effect::Close { id });
+            return;
+        }
+        self.conns.insert(id.clone(), Conn::Open);
+        self.playing = Some(id.clone());
+        self.activity = Activity::Playing;
+        self.retry = None;
+        self.startup_open = None;
+        self.settings.last_device = Some(id.clone());
+        let others: Vec<String> = self.conns.keys().filter(|k| **k != id).cloned().collect();
+        for other in others {
+            self.close(&other, fx);
+        }
+        let volume = self.settings.devices.entry(id.clone()).or_default().volume;
+        fx.push(Effect::ApplyVolume { id, volume });
+        fx.push(Effect::Save);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::DeviceSettings;
+
+    fn id(s: &str) -> String {
+        s.to_string()
+    }
+    fn listen(s: &str) -> Effect {
+        Effect::Listen { id: id(s) }
+    }
+    fn open(s: &str) -> Effect {
+        Effect::Open { id: id(s) }
+    }
+    fn close(s: &str) -> Effect {
+        Effect::Close { id: id(s) }
+    }
+
+    struct T {
+        e: Engine,
+        base: Instant,
+    }
+
+    impl T {
+        fn with(settings: Settings) -> T {
+            let mut t = T { e: Engine::new(settings), base: Instant::now() };
+            for (i, n) in [("fire", "Fire TV Stick 4K"), ("phone", "iPhone"), ("tab", "Pixel Tablet")] {
+                t.go(Input::DeviceAdded { id: id(i), name: id(n) });
+            }
+            t
+        }
+        fn new() -> T {
+            T::with(Settings::default())
+        }
+        fn go(&mut self, input: Input) -> Vec<Effect> {
+            self.at(0, input)
+        }
+        fn at(&mut self, secs: u64, input: Input) -> Vec<Effect> {
+            self.e.step(input, self.base + Duration::from_secs(secs))
+        }
+        fn playing_fire(&mut self) {
+            self.go(Input::Startup);
+            self.go(Input::Opened { id: id("fire") });
+        }
+    }
+
+    fn settings_with(f: impl FnOnce(&mut Settings)) -> Settings {
+        let mut s = Settings::default();
+        f(&mut s);
+        s
+    }
+
+    #[test]
+    fn startup_listens_and_opens_last() {
+        let mut t = T::with(settings_with(|s| s.last_device = Some(id("fire"))));
+        let fx = t.go(Input::Startup);
+        for d in ["phone", "tab"] {
+            assert!(fx.contains(&listen(d)), "{fx:?}");
+        }
+        assert!(fx.contains(&open("fire")), "{fx:?}");
+    }
+
+    #[test]
+    fn startup_opens_last_when_it_appears_later() {
+        let mut e = Engine::new(settings_with(|s| s.last_device = Some(id("fire"))));
+        let now = Instant::now();
+        assert!(!e.step(Input::Startup, now).contains(&open("fire")));
+        let fx = e.step(Input::DeviceAdded { id: id("fire"), name: id("Fire TV Stick 4K") }, now);
+        assert!(fx.contains(&open("fire")), "{fx:?}");
+    }
+
+    #[test]
+    fn startup_skips_blocked_last() {
+        let mut t = T::with(settings_with(|s| {
+            s.last_device = Some(id("fire"));
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: true, volume: 100 });
+        }));
+        let fx = t.go(Input::Startup);
+        assert!(!fx.contains(&open("fire")) && !fx.contains(&listen("fire")), "{fx:?}");
+        assert!(fx.contains(&listen("phone")));
+    }
+
+    #[test]
+    fn opened_closes_other_listeners_and_applies_volume() {
+        let mut t = T::with(settings_with(|s| {
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: false, volume: 70 });
+        }));
+        t.go(Input::Startup);
+        let fx = t.go(Input::Opened { id: id("fire") });
+        assert!(fx.contains(&close("phone")) && fx.contains(&close("tab")), "{fx:?}");
+        assert!(fx.contains(&Effect::ApplyVolume { id: id("fire"), volume: 70 }));
+        assert!(fx.contains(&Effect::Save));
+        assert_eq!(t.e.playing(), Some("fire"));
+        assert_eq!(t.e.settings().last_device.as_deref(), Some("fire"));
+        assert_eq!(t.e.activity(), &Activity::Playing);
+    }
+
+    #[test]
+    fn incoming_while_playing_is_refused() {
+        let mut t = T::new();
+        t.playing_fire();
+        assert_eq!(t.go(Input::Opened { id: id("phone") }), vec![close("phone")]);
+        assert_eq!(t.e.playing(), Some("fire"));
+    }
+
+    #[test]
+    fn switch_opens_new_before_closing_old() {
+        let mut t = T::new();
+        t.playing_fire();
+        assert_eq!(t.go(Input::Switch { id: id("phone") }), vec![open("phone")]);
+        assert_eq!(t.e.activity(), &Activity::Switching { to: id("phone") });
+        let fx = t.go(Input::Opened { id: id("phone") });
+        assert!(fx.contains(&close("fire")), "{fx:?}");
+        assert_eq!(t.e.playing(), Some("phone"));
+        assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
+        assert_eq!(t.e.activity(), &Activity::Playing);
+    }
+
+    #[test]
+    fn failed_switch_keeps_old() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Switch { id: id("phone") });
+        let fx = t.go(Input::OpenFailed { id: id("phone") });
+        assert!(!fx.contains(&close("fire")), "{fx:?}");
+        assert_eq!(t.e.playing(), Some("fire"));
+        assert_eq!(t.e.activity(), &Activity::Playing);
+    }
+
+    #[test]
+    fn turn_off_blocks_saves_and_relistens() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.go(Input::TurnOff { id: id("fire") });
+        assert!(fx.contains(&close("fire")) && fx.contains(&Effect::Save), "{fx:?}");
+        assert!(fx.contains(&listen("phone")) && fx.contains(&listen("tab")), "{fx:?}");
+        assert!(!fx.contains(&listen("fire")));
+        assert!(t.e.settings().devices["fire"].blocked);
+        assert_eq!(t.e.playing(), None);
+        assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
+        assert_eq!(t.e.activity(), &Activity::Idle);
+    }
+
+    #[test]
+    fn turn_on_connects_when_idle() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        t.go(Input::TurnOff { id: id("fire") });
+        let fx = t.go(Input::TurnOn { id: id("fire") });
+        assert!(fx.contains(&open("fire")) && fx.contains(&Effect::Save), "{fx:?}");
+        assert!(!t.e.settings().devices["fire"].blocked);
+    }
+
+    #[test]
+    fn turn_on_waits_when_busy() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::TurnOff { id: id("tab") });
+        assert_eq!(t.go(Input::TurnOn { id: id("tab") }), vec![Effect::Save]);
+        let fx = t.go(Input::TurnOff { id: id("fire") });
+        assert!(fx.contains(&listen("tab")), "{fx:?}");
+    }
+
+    #[test]
+    fn unrequested_close_retries_on_schedule_then_goes_idle() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.at(0, Input::Closed { id: id("fire") });
+        assert!(!fx.contains(&open("fire")));
+        assert_eq!(t.e.activity(), &Activity::Reconnecting { attempt: 1 });
+        let mut opens = vec![];
+        for s in 1..=120 {
+            if t.at(s, Input::Tick).contains(&open("fire")) {
+                opens.push(s);
+                t.at(s, Input::OpenFailed { id: id("fire") });
+            }
+        }
+        assert_eq!(opens, vec![2, 7, 22, 52]);
+        assert_eq!(t.e.activity(), &Activity::Idle);
+    }
+
+    #[test]
+    fn reconnect_off_goes_idle_immediately() {
+        let mut t = T::with(settings_with(|s| s.reconnect = false));
+        t.playing_fire();
+        let fx = t.go(Input::Closed { id: id("fire") });
+        assert!(fx.contains(&listen("fire")) && fx.contains(&listen("phone")), "{fx:?}");
+        assert_eq!(t.e.activity(), &Activity::Idle);
+        assert!((1..=60).all(|s| !t.at(s, Input::Tick).contains(&open("fire"))));
+    }
+
+    #[test]
+    fn other_device_opening_cancels_retry() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.at(0, Input::Closed { id: id("fire") });
+        assert!(fx.contains(&listen("phone")), "{fx:?}");
+        t.at(1, Input::Opened { id: id("phone") });
+        assert_eq!(t.e.playing(), Some("phone"));
+        assert!((2..=60).all(|s| !t.at(s, Input::Tick).contains(&open("fire"))));
+    }
+
+    #[test]
+    fn removed_playing_device_clears_without_retry() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.go(Input::DeviceRemoved { id: id("fire") });
+        assert!(fx.contains(&listen("phone")), "{fx:?}");
+        assert_eq!(t.e.playing(), None);
+        assert_eq!(t.e.activity(), &Activity::Idle);
+        assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
+        assert!((1..=60).all(|s| !t.at(s, Input::Tick).contains(&open("fire"))));
+        assert!(t.e.devices().all(|(d, _, _)| d != "fire"));
+    }
+
+    #[test]
+    fn radio_off_then_on_restarts() {
+        let mut t = T::new();
+        t.playing_fire();
+        assert_eq!(t.go(Input::Radio { on: false }), vec![]);
+        assert!(!t.e.radio_on());
+        assert_eq!(t.e.playing(), None);
+        assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
+        let fx = t.go(Input::Radio { on: true });
+        assert!(fx.contains(&open("fire")) && fx.contains(&listen("phone")), "{fx:?}");
+    }
+
+    #[test]
+    fn suspend_resume_reopens_last_playing() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.go(Input::Suspend);
+        assert!(fx.contains(&close("fire")), "{fx:?}");
+        assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
+        let fx = t.go(Input::Resume);
+        assert!(fx.contains(&open("fire")) && fx.contains(&listen("phone")), "{fx:?}");
+        assert_eq!(t.e.activity(), &Activity::Resuming);
+        t.go(Input::Opened { id: id("fire") });
+        assert_eq!(t.e.activity(), &Activity::Playing);
+    }
+
+    #[test]
+    fn incoming_off_closes_listeners() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        let off = Input::SetSwitches { start_with_windows: true, allow_incoming: false, reconnect: true, fix_silence: true };
+        let fx = t.go(off);
+        for d in ["fire", "phone", "tab"] {
+            assert!(fx.contains(&close(d)), "{fx:?}");
+        }
+        assert!(fx.contains(&Effect::Save) && !fx.iter().any(|f| matches!(f, Effect::SetStartup { .. })));
+        let on = Input::SetSwitches { start_with_windows: false, allow_incoming: true, reconnect: true, fix_silence: true };
+        let fx = t.go(on);
+        assert!(fx.contains(&listen("fire")) && fx.contains(&Effect::SetStartup { enabled: false }), "{fx:?}");
+    }
+
+    #[test]
+    fn set_volume_applies_only_to_playing() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.go(Input::SetVolume { id: id("fire"), volume: 40 });
+        assert!(fx.contains(&Effect::ApplyVolume { id: id("fire"), volume: 40 }) && fx.contains(&Effect::Save));
+        assert_eq!(t.go(Input::SetVolume { id: id("phone"), volume: 20 }), vec![Effect::Save]);
+        assert_eq!(t.e.settings().devices["phone"].volume, 20);
+    }
+
+    #[test]
+    fn devices_sorted_by_name_with_blocked_flag() {
+        let mut t = T::new();
+        t.go(Input::TurnOff { id: id("tab") });
+        let rows: Vec<_> = t.e.devices().map(|(i, n, b)| (i.to_string(), n.to_string(), b)).collect();
+        assert_eq!(
+            rows,
+            vec![
+                (id("fire"), id("Fire TV Stick 4K"), false),
+                (id("phone"), id("iPhone"), false),
+                (id("tab"), id("Pixel Tablet"), true),
+            ]
+        );
+    }
+}
