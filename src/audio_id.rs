@@ -7,9 +7,25 @@ pub fn endpoint_guid(session_identifier: &str) -> Option<&str> {
     (guid.len() == 38 && guid.ends_with('}') && !guid.eq_ignore_ascii_case(NULL_GUID)).then_some(guid)
 }
 
+pub fn playing_muted(sessions: &[(bool, bool)]) -> Option<bool> {
+    if sessions.is_empty() {
+        return None;
+    }
+    let any_active = sessions.iter().any(|(active, _)| *active);
+    Some(sessions.iter().filter(|(active, _)| *active || !any_active).all(|(_, muted)| *muted))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_playing_session_decides_mute_state() {
+        assert_eq!(playing_muted(&[(false, true), (true, false)]), Some(false));
+        assert_eq!(playing_muted(&[(false, false), (false, true)]), Some(false));
+        assert_eq!(playing_muted(&[(false, true)]), Some(true));
+        assert_eq!(playing_muted(&[]), None);
+    }
 
     #[test]
     fn endpoint_guid_parsing() {

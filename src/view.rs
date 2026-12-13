@@ -126,8 +126,18 @@ fn status(text: &str, tone: Tone, chip: bool, a11y: &str) -> Status {
     Status { text: text.into(), tone, chip, a11y: a11y.into() }
 }
 
-fn name_of<'a>(engine: &'a Engine, id: &'a str) -> &'a str {
-    engine.devices().find(|(d, _, _)| *d == id).map_or(id, |(_, name, _)| name)
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0xFE00..=0xFE0F | 0x200D | 0xE0020..=0xE007F)
+}
+
+pub fn display_name(name: &str) -> String {
+    let kept: String = name.chars().filter(|c| !is_emoji(*c)).collect();
+    let kept = kept.split_whitespace().collect::<Vec<_>>().join(" ");
+    if kept.is_empty() { name.to_string() } else { kept }
+}
+
+fn name_of(engine: &Engine, id: &str) -> String {
+    engine.devices().find(|(d, _, _)| *d == id).map_or_else(|| id.to_string(), |(_, name, _)| display_name(name))
 }
 
 fn rows(engine: &Engine) -> Vec<Row> {
@@ -137,7 +147,7 @@ fn rows(engine: &Engine) -> Vec<Row> {
         .filter(|(id, _, _)| Some(*id) != playing)
         .map(|(id, name, blocked)| Row {
             id: id.into(),
-            name: name.into(),
+            name: display_name(name),
             status: if blocked { "turned off" } else { "" }.into(),
             action: if playing.is_some() { RowAction::Switch } else { RowAction::Connect },
         })
@@ -196,7 +206,7 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
     match engine.playing() {
         Some(id) => Screen::Current {
             id: id.into(),
-            name: name_of(engine, id).into(),
+            name: name_of(engine, id),
             volume: engine.settings().devices.get(id).map_or(100, |d| d.volume),
             output: current_output(engine.settings().devices.get(id).and_then(|d| d.output.as_ref()), audio),
             status: current_status(engine, audio),
@@ -240,6 +250,14 @@ pub fn tray(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_names_drop_emoji() {
+        assert_eq!(display_name("Chris' iPhone📱"), "Chris' iPhone");
+        assert_eq!(display_name("🎧 Buds ❤️"), "Buds");
+        assert_eq!(display_name("Christopher’s MacBook Pro"), "Christopher’s MacBook Pro");
+        assert_eq!(display_name("📱"), "📱");
+    }
     use crate::engine::Input;
     use crate::settings::{OutputChoice, Settings};
     use std::time::{Duration, Instant};

@@ -1,9 +1,9 @@
-use crate::audio_id::endpoint_guid;
+use crate::audio_id::{endpoint_guid, playing_muted};
 use crate::recovery::Sample;
 use std::collections::HashMap;
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IConnector,
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IConnector,
     IDeviceTopology, IMMDevice, IMMDeviceEnumerator, IPart, ISimpleAudioVolume, MMDeviceEnumerator, eRender,
 };
 use windows::Win32::Media::KernelStreaming::{IKsJackDescription, KSJACK_DESCRIPTION};
@@ -15,7 +15,6 @@ const CAPTURE_PREFIX: &str = "{0.0.1.00000000}.";
 struct Binding {
     capture_id: String,
     guid: String,
-    render_id: String,
     meter: Option<IAudioMeterInformation>,
 }
 
@@ -56,12 +55,16 @@ impl Audio {
         if let Some(m) = &meter {
             sample.peak = unsafe { m.GetPeakValue() }.unwrap_or(0.0);
         }
-        if let Some((volume, render_id)) = find_session(&enumerator, binding) {
-            if let Ok(muted) = unsafe { volume.GetMute() } {
-                sample.session_found = true;
-                sample.session_muted = muted.as_bool();
-            }
-            self.bindings.get_mut(device_id).unwrap().render_id = render_id;
+        let states: Vec<(bool, bool)> = loopback_sessions(&enumerator, &binding.guid)
+            .iter()
+            .filter_map(|(control, volume)| {
+                let active = unsafe { control.GetState() }.ok()? == AudioSessionStateActive;
+                Some((active, unsafe { volume.GetMute() }.ok()?.as_bool()))
+            })
+            .collect();
+        if let Some(muted) = playing_muted(&states) {
+            sample.session_found = true;
+            sample.session_muted = muted;
         }
         self.bindings.get_mut(device_id).unwrap().meter = meter;
         sample
@@ -88,9 +91,9 @@ impl Audio {
         self.with_session(device_id, |v| unsafe { v.SetMasterVolume(level, &GUID::zeroed()) }.is_ok())
     }
 
-    fn with_session(&self, device_id: &str, f: impl FnOnce(&ISimpleAudioVolume) -> bool) -> bool {
+    fn with_session(&self, device_id: &str, f: impl Fn(&ISimpleAudioVolume) -> bool) -> bool {
         let (Some(binding), Some(enumerator)) = (self.bindings.get(device_id), enumerator()) else { return false };
-        find_session(&enumerator, binding).is_some_and(|(v, _)| f(&v))
+        loopback_sessions(&enumerator, &binding.guid).iter().fold(false, |any, (_, volume)| f(volume) | any)
     }
 }
 
@@ -105,10 +108,6 @@ fn take_string(p: PWSTR) -> Option<String> {
     let s = unsafe { p.to_string() }.ok();
     unsafe { CoTaskMemFree(Some(p.0 as _)) };
     s
-}
-
-fn device_id(device: &IMMDevice) -> String {
-    unsafe { device.GetId() }.ok().and_then(take_string).unwrap_or_default()
 }
 
 fn connector(endpoint: &IMMDevice) -> Option<IConnector> {
@@ -157,20 +156,16 @@ fn sessions(render: &IMMDevice) -> Vec<(IAudioSessionControl, String)> {
         .collect()
 }
 
-fn session_on(render: &IMMDevice, guid: &str) -> Option<ISimpleAudioVolume> {
-    sessions(render)
-        .into_iter()
-        .find(|(_, id)| endpoint_guid(id).is_some_and(|g| g.eq_ignore_ascii_case(guid)))
-        .and_then(|(control, _)| control.cast().ok())
-}
-
-fn find_session(enumerator: &IMMDeviceEnumerator, binding: &Binding) -> Option<(ISimpleAudioVolume, String)> {
-    if let Ok(render) = unsafe { enumerator.GetDevice(&HSTRING::from(binding.render_id.as_str())) }
-        && let Some(v) = session_on(&render, &binding.guid)
-    {
-        return Some((v, binding.render_id.clone()));
-    }
-    render_endpoints(enumerator).into_iter().find_map(|r| Some((session_on(&r, &binding.guid)?, device_id(&r))))
+fn loopback_sessions(enumerator: &IMMDeviceEnumerator, guid: &str) -> Vec<(IAudioSessionControl, ISimpleAudioVolume)> {
+    render_endpoints(enumerator)
+        .iter()
+        .flat_map(sessions)
+        .filter(|(_, id)| endpoint_guid(id).is_some_and(|g| g.eq_ignore_ascii_case(guid)))
+        .filter_map(|(control, _)| {
+            let volume = control.cast().ok()?;
+            Some((control, volume))
+        })
+        .collect()
 }
 
 // The A2DP sink capture endpoint ("<name> A2DP SNK") is missing from EnumAudioEndpoints; it is only reachable
@@ -182,7 +177,7 @@ fn discover(enumerator: &IMMDeviceEnumerator, device: &str) -> Option<Binding> {
             let capture_id = format!("{CAPTURE_PREFIX}{guid}");
             let Ok(capture) = (unsafe { enumerator.GetDevice(&HSTRING::from(capture_id.as_str())) }) else { continue };
             if is_endpoint_of_device(&capture, device) {
-                return Some(Binding { capture_id, guid: guid.to_string(), render_id: device_id(&render), meter: None });
+                return Some(Binding { capture_id, guid: guid.to_string(), meter: None });
             }
         }
     }

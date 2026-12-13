@@ -2,7 +2,7 @@ use crate::pipe::{Pipe, buffer_frames, target_frames};
 use crate::settings::RelayTuning;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -86,6 +86,7 @@ struct Shared {
     volume: AtomicU8,
     stalled: AtomicBool,
     failed: AtomicBool,
+    peak: AtomicU32,
     report: Mutex<Option<(String, bool)>>,
 }
 
@@ -160,6 +161,7 @@ impl Relay {
             volume: AtomicU8::new(volume),
             stalled: AtomicBool::new(false),
             failed: AtomicBool::new(false),
+            peak: AtomicU32::new(0),
             report: Mutex::new(None),
         });
         let stop = Arc::new(Event::new(true)?);
@@ -194,6 +196,10 @@ impl Relay {
 
     pub fn failed(&self) -> bool {
         self.shared.failed.load(Ordering::Relaxed)
+    }
+
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.shared.peak.swap(0, Ordering::Relaxed))
     }
 
     pub fn take_report(&self) -> Option<(String, bool)> {
@@ -341,6 +347,10 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, 
                 }
                 let _ = unsafe { cap.ReleaseBuffer(frames) };
                 pipe.push(&scratch);
+            }
+            let peak = pipe.take_peak();
+            if peak.is_finite() {
+                shared.peak.fetch_max(peak.to_bits(), Ordering::Relaxed);
             }
         }
         shared.stalled.store(last_capture.elapsed() > STALL, Ordering::Relaxed);

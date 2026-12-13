@@ -4,6 +4,12 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [0.2.3] - 2026-12-13
+
+- bugfix: the loudness band under the title moves again while a device plays through a chosen output. It now measures the sound audio-sink is relaying.
+- bugfix: changing the Windows default playback device while a device plays through a chosen output no longer plays the sound on both. audio-sink keeps every Windows copy of that device's sound muted, on every playback device, within a second.
+- bugfix: emoji in device names no longer draw as a box. Names are shown without them, so "Chris' iPhone📱" reads "Chris' iPhone".
+
 ## [0.2.2] - 2026-12-13
 
 - perf: a device playing through a chosen output has about 9 ms less delay (about 28 ms instead of 37 on the devices tested). The relay keeps one Bluetooth packet queued instead of about one and a half, and fills the playback buffer one period plus 3 ms ahead instead of two periods. `queue_ms` and `buffer_ms` in `settings.json` still override this.
@@ -60,6 +66,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[0.2.3]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.3
 [0.2.2]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.2
 [0.2.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.1
 [0.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.0

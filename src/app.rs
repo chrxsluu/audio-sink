@@ -372,6 +372,9 @@ impl Worker {
         self.refresh_outputs();
         self.sample = self.audio.sample(&id);
         let relaying = self.relaying(&id);
+        if let Some((_, relay)) = self.relay.as_ref().filter(|_| relaying) {
+            self.sample.peak = relay.take_peak();
+        }
         if relaying {
             if self.sample.session_found && !self.sample.session_muted {
                 self.audio.set_mute(&id, true);
@@ -424,7 +427,10 @@ impl Worker {
 
     fn meter(&mut self) {
         if let Some(id) = self.tracker.id().map(str::to_string) {
-            let peak = self.audio.peak(&id);
+            let peak = match &self.relay {
+                Some((device, relay)) if *device == id => relay.take_peak(),
+                _ => self.audio.peak(&id),
+            };
             self.push_level(peak);
         }
     }

@@ -29,6 +29,7 @@ pub struct Pipe {
     integral: f64,
     primed: bool,
     underruns: u32,
+    peak: f32,
 }
 
 impl Pipe {
@@ -49,12 +50,14 @@ impl Pipe {
             integral: 0.0,
             primed: false,
             underruns: 0,
+            peak: 0.0,
         }
     }
 
     pub fn push(&mut self, interleaved: &[f32]) {
         for frame in interleaved.chunks_exact(self.in_channels) {
             let (l, r) = if self.in_channels == 1 { (frame[0], frame[0]) } else { (frame[0], frame[1]) };
+            self.peak = self.peak.max(l.abs()).max(r.abs());
             self.pending.extend([l, r]);
         }
         let mut used = 0;
@@ -114,6 +117,10 @@ impl Pipe {
             }
         }
         self.correct_drift();
+    }
+
+    pub fn take_peak(&mut self) -> f32 {
+        std::mem::take(&mut self.peak)
     }
 
     pub fn underruns(&self) -> u32 {
@@ -281,6 +288,14 @@ mod tests {
     #[test]
     fn bluetooth_packets_into_a_48k_device_play_without_dropouts() {
         assert_eq!(simulate(44_100, 441, 48_000, 336, 20.0), (0, 0));
+    }
+
+    #[test]
+    fn peak_reports_the_loudest_sample_since_last_read() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, 128);
+        p.push(&tone(48_000, 2, 480, 0, 440.0));
+        assert!((p.take_peak() - 0.5).abs() < 0.01);
+        assert_eq!(p.take_peak(), 0.0);
     }
 
     #[test]
