@@ -14,6 +14,8 @@ pub struct Settings {
     pub devices: BTreeMap<String, DeviceSettings>,
     #[serde(skip_serializing_if = "RelayTuning::is_unset")]
     pub relay: RelayTuning,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bluetooth_class_backup: Option<crate::speaker_class::ClassValues>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
@@ -54,6 +56,7 @@ impl Default for Settings {
             last_device: None,
             devices: BTreeMap::new(),
             relay: RelayTuning::default(),
+            bluetooth_class_backup: None,
         }
     }
 }
@@ -175,6 +178,17 @@ mod tests {
         assert_eq!((loaded.relay.queue_ms, loaded.relay.buffer_ms), (Some(8.5), Some(10.0)));
         save(&path, &Settings::default()).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("relay"));
+    }
+
+    #[test]
+    fn the_bluetooth_class_backup_is_only_written_when_set() {
+        let dir = temp_dir("class-backup");
+        let path = dir.join("settings.json");
+        save(&path, &Settings::default()).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("bluetooth_class_backup"));
+        let original = crate::speaker_class::ClassValues { major: None, minor: None };
+        save(&path, &Settings { bluetooth_class_backup: Some(original), ..Settings::default() }).unwrap();
+        assert_eq!(load(&path).bluetooth_class_backup, Some(original));
     }
 
     #[test]

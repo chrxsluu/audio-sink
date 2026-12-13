@@ -90,7 +90,7 @@ impl eframe::App for Preview {
                             ui.set_width(theme::WIDTH);
                             ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
                             ui.add_space(4.0);
-                            popup.show(ui, screen, &settings, env!("CARGO_PKG_VERSION"));
+                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), env!("CARGO_PKG_VERSION"));
                         });
                     }
                 });

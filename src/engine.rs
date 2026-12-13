@@ -15,6 +15,7 @@ pub enum Input {
     Opened { id: String },
     OpenFailed { id: String },
     DeviceRenamed { id: String, name: String },
+    SetBluetoothClassBackup(Option<crate::speaker_class::ClassValues>),
     Closed { id: String },
     Switch { id: String },
     Connect { id: String },
@@ -118,6 +119,10 @@ impl Engine {
                 } else {
                     self.listen_all(&mut fx);
                 }
+            }
+            Input::SetBluetoothClassBackup(backup) => {
+                self.settings.bluetooth_class_backup = backup;
+                fx.push(Effect::Save);
             }
             Input::DeviceRenamed { id, name } => {
                 if let Some(present) = self.present.get_mut(&id).filter(|n| **n != name) {
@@ -564,6 +569,14 @@ mod tests {
         t.go(Input::SetVolume { id: id("fire"), volume: 40 });
         t.go(Input::SetVolume { id: id("fire"), volume: 41 });
         assert!(t.go(Input::Suspend).contains(&Effect::Save));
+    }
+
+    #[test]
+    fn the_original_bluetooth_class_is_remembered_and_saved() {
+        let mut t = T::new();
+        let original = crate::speaker_class::ClassValues { major: Some(1), minor: Some(4) };
+        assert_eq!(t.go(Input::SetBluetoothClassBackup(Some(original))), vec![Effect::Save]);
+        assert_eq!(t.e.settings().bluetooth_class_backup, Some(original));
     }
 
     #[test]

@@ -2,12 +2,13 @@ use crate::engine::{Effect, Engine, Input};
 use crate::recovery::{Action, KickReason, Phase, Sample, Tracker};
 use crate::settings::{self, Settings};
 use crate::tray::TrayHandle;
-use crate::ui::UiCommand;
+use crate::speaker_class::{ClassValues, SPEAKER, is_speaker};
+use crate::ui::{SpeakerState, UiCommand};
 use crate::view::{self, AudioState, OutputDevice, Screen, TrayState};
 use crate::win::audio::Audio;
 use crate::win::bluetooth::Bluetooth;
 use crate::win::relay::Relay;
-use crate::win::{Emit, system};
+use crate::win::{Emit, bt_class, system};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -22,22 +23,26 @@ const HISTORY: usize = crate::dither::HISTORY_COLUMNS;
 pub enum Msg {
     Input(Input),
     Ui(UiCommand),
+    SpeakerClassDone { on: bool, changed: bool, previous: ClassValues },
 }
 
 #[derive(Clone)]
 pub struct Snapshot {
     pub screen: Screen,
     pub settings: Settings,
+    pub speaker: SpeakerState,
     pub tray: (TrayState, String),
 }
 
 impl Snapshot {
     pub fn new(settings: Settings) -> Snapshot {
-        Snapshot { screen: Screen::NoDevices, settings, tray: (TrayState::Idle, "audio-sink".into()) }
+        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: (TrayState::Idle, "audio-sink".into()) }
     }
 }
 
 struct Worker {
+    tx: Sender<Msg>,
+    speaker: SpeakerState,
     engine: Engine,
     bluetooth: Bluetooth,
     audio: Audio,
@@ -76,8 +81,10 @@ pub fn spawn_engine(
 ) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let audio = Audio::new();
-        let bluetooth = Bluetooth::start(emitter(tx));
+        let bluetooth = Bluetooth::start(emitter(tx.clone()));
         let mut w = Worker {
+            tx,
+            speaker: SpeakerState { on: is_speaker(bt_class::read()), finishing: false },
             engine: Engine::new(settings),
             bluetooth,
             audio,
@@ -113,6 +120,7 @@ pub fn spawn_engine(
             let wait = due.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
             match rx.recv_timeout(wait) {
                 Ok(Msg::Input(i)) => w.input(i),
+                Ok(Msg::SpeakerClassDone { on, changed, previous }) => w.speaker_class_done(on, changed, previous),
                 Ok(Msg::Ui(cmd)) => {
                     if w.ui(cmd) {
                         next_sample = Instant::now();
@@ -332,6 +340,16 @@ impl Worker {
                 self.relay_failed = None;
                 return true;
             }
+            UiCommand::SetSpeakerClass(on) => {
+                let previous = bt_class::read();
+                let target = if on { SPEAKER } else { self.engine.settings().bluetooth_class_backup.unwrap_or_default() };
+                let tx = self.tx.clone();
+                std::thread::spawn(move || {
+                    let changed = bt_class::request(target);
+                    let _ = tx.send(Msg::SpeakerClassDone { on, changed, previous });
+                });
+                return false;
+            }
             UiCommand::OpenBluetoothSettings => {
                 system::open_url("ms-settings:bluetooth");
                 return false;
@@ -359,6 +377,7 @@ impl Worker {
                 self.history.clear();
                 if visible {
                     self.refresh_outputs();
+                    self.speaker.on = is_speaker(bt_class::read());
                 }
                 return false;
             }
@@ -425,6 +444,21 @@ impl Worker {
         decision.next_wake
     }
 
+    fn speaker_class_done(&mut self, on: bool, changed: bool, previous: ClassValues) {
+        system::log(&format!("bluetooth class {}: {}", if on { "set to speaker" } else { "restored" }, if changed { "done" } else { "not changed" }));
+        if !changed {
+            return;
+        }
+        let backup = if on { self.engine.settings().bluetooth_class_backup.or(Some(previous)) } else { None };
+        for effect in self.engine.step(Input::SetBluetoothClassBackup(backup), Instant::now()) {
+            self.apply(&effect);
+        }
+        self.speaker = SpeakerState { on: is_speaker(bt_class::read()), finishing: true };
+        if on {
+            system::open_url("ms-settings:bluetooth");
+        }
+    }
+
     fn log_relay(&self) {
         if let Some((_, relay)) = &self.relay
             && let Some((text, trouble)) = relay.take_report()
@@ -467,6 +501,7 @@ impl Worker {
         let snapshot = Snapshot {
             screen: view::screen(&self.engine, &audio),
             settings: self.engine.settings().clone(),
+            speaker: self.speaker,
             tray: view::tray(&self.engine, &audio),
         };
         self.tray.set(snapshot.tray.0, &snapshot.tray.1);

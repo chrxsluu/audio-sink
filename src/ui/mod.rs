@@ -10,8 +10,15 @@ use egui::{
 };
 use theme::{AMBER, BG, INK, MUTE, PAD, PAPER, RED};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpeakerState {
+    pub on: bool,
+    pub finishing: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiCommand {
+    SetSpeakerClass(bool),
     Switch(String),
     Connect(String),
     TurnOff(String),
@@ -75,7 +82,7 @@ impl Popup {
         self.clear_focus = true;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, version: &str) -> Vec<UiCommand> {
+    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, version: &str) -> Vec<UiCommand> {
         let mut cmds = Vec::new();
         if std::mem::take(&mut self.clear_focus)
             && let Some(id) = ui.memory(|m| m.focused())
@@ -96,7 +103,7 @@ impl Popup {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             match self.page {
                 Page::Main => self.main(ui, screen, &mut cmds),
-                Page::Settings => self.settings(ui, settings, version, &mut cmds),
+                Page::Settings => self.settings(ui, settings, speaker, version, &mut cmds),
             }
         });
         dotted_rect(ui.painter(), frame.response.rect.shrink(0.5), INK);
@@ -138,6 +145,10 @@ impl Popup {
                 ui.add_space(16.0);
                 if button(ui, "Pair a device", false, ui.available_width()).clicked() {
                     cmds.push(UiCommand::OpenBluetoothSettings);
+                }
+                ui.add_space(12.0);
+                if link(ui, "Can't find this PC from your device?").clicked() {
+                    self.go(Page::Settings);
                 }
             }
             Screen::Nothing { status, rows } => {
@@ -290,7 +301,7 @@ impl Popup {
         picked
     }
 
-    fn settings(&mut self, ui: &mut Ui, settings: &Settings, version: &str, cmds: &mut Vec<UiCommand>) {
+    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, version: &str, cmds: &mut Vec<UiCommand>) {
         ui.horizontal(|ui| {
             if icon_button(ui, "Back", glyphs::back).clicked() {
                 self.go(Page::Main);
@@ -318,6 +329,15 @@ impl Popup {
                 reconnect: s.2,
                 fix_silence: s.3,
             });
+        }
+        let mut on = speaker.on;
+        let hint = if speaker.finishing {
+            "Turn Bluetooth off and on, or restart, to finish."
+        } else {
+            "Lets TVs and streaming sticks that only list speakers find this PC. Asks for admin rights."
+        };
+        if checkbox(ui, &mut on, "Show this PC as a speaker", hint) {
+            cmds.push(UiCommand::SetSpeakerClass(on));
         }
         ui.add_space(14.0);
         for (label, cmd) in [
@@ -605,6 +625,65 @@ mod tests {
         [true, false]
             .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
             .to_vec()
+    }
+
+    fn frame(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
+        let mut cmds = vec![];
+        let mut out = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+            cmds = popup.show(ui, screen, &Settings::default(), speaker, "1.0.0");
+        });
+        out.textures_delta.clear();
+        (cmds, out.platform_output.accesskit_update.expect("accesskit is on"))
+    }
+
+    fn node<'a>(tree: &'a egui::accesskit::TreeUpdate, label: &str) -> Option<&'a egui::accesskit::Node> {
+        tree.nodes.iter().map(|(_, n)| n).find(|n| n.label() == Some(label))
+    }
+
+    fn click(tree: &egui::accesskit::TreeUpdate, label: &str) -> Vec<Event> {
+        let b = node(tree, label).and_then(|n| n.bounds()).unwrap_or_else(|| panic!("no {label}"));
+        let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        vec![Event::PointerMoved(at), button(true), button(false)]
+    }
+
+    fn setup() -> egui::Context {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        ctx.enable_accesskit();
+        ctx
+    }
+
+    #[test]
+    fn ticking_show_as_speaker_asks_to_change_the_bluetooth_class() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let off = SpeakerState::default();
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Show this PC as a speaker"));
+        assert!(cmds.contains(&UiCommand::SetSpeakerClass(true)), "{cmds:?}");
+    }
+
+    #[test]
+    fn after_the_change_the_option_says_how_to_finish() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, SpeakerState { on: true, finishing: true }, vec![]);
+        let option = node(&tree, "Show this PC as a speaker").expect("option");
+        assert_eq!(option.description(), Some("Turn Bluetooth off and on, or restart, to finish."));
+    }
+
+    #[test]
+    fn no_paired_sources_links_to_the_speaker_option() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        let off = SpeakerState::default();
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
+        frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Can't find this PC from your device?"));
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
+        assert!(node(&tree, "Show this PC as a speaker").is_some());
     }
 
     #[test]

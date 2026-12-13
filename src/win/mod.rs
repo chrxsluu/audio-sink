@@ -1,5 +1,6 @@
 pub mod audio;
 pub mod bluetooth;
+pub mod bt_class;
 pub mod outputs;
 pub mod popup;
 pub mod relay;

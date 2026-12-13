@@ -69,7 +69,7 @@ mod windows_main {
                 self.hide();
             }
             let snapshot = self.snapshot.lock().unwrap().clone();
-            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, VERSION));
+            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, VERSION));
             let mut hide = false;
             for cmd in response.inner {
                 match cmd {
@@ -115,6 +115,10 @@ mod windows_main {
     }
 
     pub fn main() -> eframe::Result {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if let Some(target) = audio_sink::speaker_class::parse_helper_args(&args) {
+            std::process::exit(if audio_sink::win::bt_class::write(target) { 0 } else { 1 });
+        }
         let Some(instance) = system::single_instance() else { return Ok(()) };
         let settings = settings::load(&settings::data_dir().join("settings.json"));
         let _ = system::set_run_at_startup(settings.start_with_windows);

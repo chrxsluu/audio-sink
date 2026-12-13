@@ -6,6 +6,7 @@ pub mod icon;
 pub mod pipe;
 pub mod recovery;
 pub mod settings;
+pub mod speaker_class;
 pub mod ui;
 pub mod view;
 #[cfg(windows)]

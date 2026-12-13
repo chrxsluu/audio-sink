@@ -55,6 +55,12 @@ Right-click the tray icon for **Open**, **Settings** and **Quit**.
 
 Settings and the log are kept in `%APPDATA%\audio-sink\`. **Open log folder** in Settings takes you there.
 
+## If your device can't find this PC
+
+Some TVs and streaming sticks, Fire TV among them, only list Bluetooth speakers and headphones when you pair audio, and Windows tells other devices it's a computer. To fix that, open Settings in audio-sink and tick **Show this PC as a speaker**. Windows asks for admin rights once, audio-sink changes the PC's Bluetooth device class to "audio / loudspeaker", and the Bluetooth settings page opens so the PC can be found. Turn Bluetooth off and on (or restart the PC) to finish, then pair from your device.
+
+Untick it to put back the class your PC had before. The "No paired sources" screen links to the same option.
+
 ## Building
 
 audio-sink builds from macOS or Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin):

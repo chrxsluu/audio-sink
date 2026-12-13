@@ -4,6 +4,10 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- feat: **Show this PC as a speaker** in Settings, for TVs and streaming sticks that only list speakers when pairing. It changes the PC's Bluetooth device class to audio/loudspeaker after one admin prompt, and unticking it restores the original class. Turn Bluetooth off and on, or restart, to finish. "No paired sources" links to it.
+
 ## [1.0.0] - 2026-12-13
 
 - feat: audio-sink 1.0.0, the first official release. It brings together everything from the 0.x test builds: paired devices that connect on their own and play through your PC, a per-device output choice with a low-delay relay, per-device volume, silent-audio recovery, and the sink icon.
