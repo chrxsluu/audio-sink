@@ -297,6 +297,7 @@ components:
 <li><a href="#inputs-fields">Inputs / Fields</a></li>
 <li><a href="#status-line-signature">Status Line (signature)</a></li>
 <li><a href="#device-row-signature">Device Row (signature)</a></li>
+<li><a href="#output-picker">Output picker</a></li>
 <li><a href="#meter-signature">Meter (signature)</a></li>
 </ul>
 </li>
@@ -393,6 +394,8 @@ components:
 - <strong>Problem:</strong> "still silent after 3 restarts", the "Bluetooth is off" heading</p>
 <h3 id="device-row-signature">Device Row (signature)</h3>
 <p>Name in Body Ink White on the left. On the right are the status ("turned off" in Mute Grey, or nothing) and one underlined action: "Switch" while something plays, otherwise "Connect". Rows sit between full-width dotted rules with 8px above and below.</p>
+<h3 id="output-picker">Output picker</h3>
+<p>A row under the volume slider. On the left is the label "Output" in Small Mute Grey. On the right, a 32px dropdown fills the rest of the row: a dotted border at rest and solid when hovered or open, the current choice in Body Ink White truncated with "…", and a drawn chevron. When open, the choices list inline under it in 28px rows separated by dotted rules. The current choice is Ink White with a 2px solid mark on its left; the others are Mute Grey and turn Ink White on hover or focus. Esc closes the list before it closes the popup.</p>
 <h3 id="meter-signature">Meter (signature)</h3>
 <p>The 18px band is a scrolling loudness history: 170 columns of 2px, newest on the right, sampled about 20 times a second while the popup is open. Each column's height is the loudness (linear peak), and its top cell is Bayer-dithered. Silence is a dotted baseline (every other cell of the bottom row); columns not measured yet stay black. When nothing is connected the band is black. It is the only motion in the system, and it moves only because sound does; all other style animation time is zero.</p>
 <h2 id="dos-and-donts">Do's and Don'ts</h2>
