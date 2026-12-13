@@ -48,7 +48,7 @@ fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputVie
 }
 
 pub fn output_view(saved: Option<&OutputChoice>, outputs: &[OutputDevice], default_name: &str) -> OutputView {
-    let default_label = format!("{default_name} · Windows default");
+    let default_label = "Windows default".to_string();
     let present = saved.and_then(|c| outputs.iter().find(|o| o.id == c.id));
     let label = match (saved, present) {
         (None, _) => default_label.clone(),
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn output_labels_match_spec() {
-        assert_eq!(output_view(None, &outputs(), "Speakers").label, "Speakers · Windows default");
+        assert_eq!(output_view(None, &outputs(), "Speakers").label, "Windows default");
         assert_eq!(output_view(Some(&hp_choice()), &outputs(), "Speakers").label, "Headphones");
         assert_eq!(output_view(Some(&hp_choice()), &outputs()[..1], "Speakers").label, "Headphones unplugged · using Speakers");
     }
@@ -391,7 +391,7 @@ mod tests {
         let v = output_view(None, &outputs(), "Speakers");
         assert_eq!(
             rows(&v),
-            vec![(None, "Speakers · Windows default", true, true), (Some("spk"), "Speakers", false, true), (Some("hp"), "Headphones", false, true)]
+            vec![(None, "Windows default", true, true), (Some("spk"), "Speakers", false, true), (Some("hp"), "Headphones", false, true)]
         );
     }
 

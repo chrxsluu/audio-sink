@@ -4,6 +4,10 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- bugfix: the Output list no longer shows the default device twice. Its first choice reads "Windows default", and each playback device is listed once by its own name.
+
 ## [0.2.5] - 2026-12-13
 
 - feat: the Output list opens as a real dropdown over the popup instead of pushing everything down and resizing the window.
