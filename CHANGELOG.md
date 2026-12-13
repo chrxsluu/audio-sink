@@ -4,8 +4,9 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-13
 
+- feat: audio-sink 1.0.0, the first official release. It brings together everything from the 0.x test builds: paired devices that connect on their own and play through your PC, a per-device output choice with a low-delay relay, per-device volume, silent-audio recovery, and the sink icon.
 - bugfix: the Output list no longer shows the default device twice. Its first choice reads "Windows default", and each playback device is listed once by its own name.
 
 ## [0.2.5] - 2026-12-13
@@ -89,6 +90,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.0.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.0.0
 [0.2.5]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.5
 [0.2.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.4
 [0.2.3]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.3
