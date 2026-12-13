@@ -6,7 +6,7 @@
 
 **Architecture:** The pure core gains a saved output per device and an `ApplyOutput` effect (engine, settings, view; tested on the Mac). A Windows `win::outputs` lists playback devices, and a `win::relay` thread copies the source's A2DP SNK capture stream to the chosen render endpoint through WASAPI shared mode. The engine thread decides relay vs Windows default from the saved choice and the live device list, and owns the loopback mute while relaying. The popup gets an `Output` dropdown under the volume slider.
 
-**Tech Stack:** Rust, `windows` crate (Win32 Core Audio: `IAudioClient`, `IAudioCaptureClient`, `IAudioRenderClient`, `IMMDeviceEnumerator`, `IPropertyStore`/`PKEY_Device_FriendlyName`), egui 0.38.
+**Tech Stack:** Rust, `windows` crate (Win32 Core Audio: `IAudioClient3`, `IAudioCaptureClient`, `IAudioRenderClient`, `IMMDeviceEnumerator`, `IPropertyStore`/`PKEY_Device_FriendlyName`; Avrt MMCSS), `rubato` (resampling), egui 0.38.
 
 **Spec:** `docs/superpowers/specs/2026-12-12-audio-sink-design.md`, section "Output device per source (v0.2, approved 2026-12-12)".
 
@@ -15,7 +15,11 @@
 ## Global Constraints
 
 - The default for every source is `Windows default`, which is today's path with no relay and no extra delay.
-- The relay uses WASAPI shared mode. The render client is initialised with the capture's mix format and `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY`. The relay adds no more than ~50 ms of delay.
+- **The relay adds as little delay as possible** (owner, 2026-12-12: "the least amount of latency possible even if that means rewriting components"):
+  - Both ends use `IAudioClient3::InitializeSharedAudioStream` at the engine's minimum period (`GetSharedModeEnginePeriod`), each in its endpoint's mix format. If `IAudioClient3` is unavailable, fall back to `IAudioClient::Initialize`, event-driven, with the smallest allowed buffer.
+  - No `AUTOCONVERTPCM`, because it adds buffering for its own conversion. Sample-rate and channel conversion happen in-process with `rubato`, an async resampler whose ratio is nudged to correct clock drift.
+  - The relay thread is registered with MMCSS "Pro Audio" and keeps about 2 render periods queued.
+  - Target added delay is about 6–10 ms. The relay logs its measured latency.
 - While relaying, the source's loopback session is muted by audio-sink (owned mute). Every path that stops the relay also unmutes it.
 - If the chosen device is unavailable, the source plays on `Windows default`. The saved choice is kept.
 - Copy is exact: row label `Output`; first option `Windows default (<default device name>)`; an unavailable saved choice shows `<name> (not available)`; the Settings footer reads `v<version> · Credits`, where Credits reveals `based on AudioPlaybackConnector (ysc3839) and AudioPlaybackConnector2 (N0ahTM), MIT`.
@@ -27,7 +31,7 @@
 1. **The chosen device is unplugged while playing:** sound moves to Windows default within about 1 s, the loopback session is unmuted, and nothing goes silent. Test: `view::tests::effective_output_falls_back_when_missing` (Task 2). The app-side fallback is on the hardware checklist.
 2. **Switching between sources with different outputs:** the new source's output is applied as soon as it opens. Test: `engine::tests::opened_applies_saved_output` (Task 1).
 3. **The app crashes or quits while relaying, leaving the loopback session muted:** next time that source connects on `Windows default`, the app unmutes it rather than treating it as the user's mute. Test: `engine::tests::opened_applies_saved_output` asserts `ApplyOutput { output: None }` is emitted on Opened (Task 1). The app unmutes on `None` (Task 5).
-4. **Capture and render formats differ** (44.1 vs 48 kHz): Windows converts via `AUTOCONVERTPCM`, so there's no pitch shift. Hardware checklist.
+4. **Capture and render clocks or formats differ** (44.1 vs 48 kHz, and the Bluetooth clock drifting against the DAC): expect no pitch shift, no crackle and no slowly growing delay. Tests: `pipe::tests::*` (Task 4a).
 5. **A silence restart while relaying:** the owned mute is not reported as the user's mute, and the restart also restarts the relay's capture stream. Hardware checklist.
 
 ---
@@ -88,35 +92,62 @@
 - [ ] **Step 2:** Run `cargo xwin check --target x86_64-pc-windows-msvc` and expect no errors or warnings.
 - [ ] **Step 3:** Commit `feat: list playback devices`.
 
-### Task 4: The relay (Windows)
+### Task 4a: Relay pipe (pure, low-latency core)
 
-**Files:** Create `src/win/relay.rs`. Modify `src/win/audio.rs`.
+**Files:** Create `src/pipe.rs` (pure; tests in the file). Add `rubato` to `[dependencies]`.
 
 **Interfaces:**
-- Produces:
-  - `win::audio::Audio::capture_id(&self, device_id: &str) -> Option<String>`, the bound A2DP SNK capture endpoint id.
-  - `win::relay::Relay::start(capture_id: &str, render_id: &str, volume: u8) -> windows::core::Result<Relay>`.
-  - `Relay::set_volume(&self, volume: u8)`.
-  - `Relay::render_id(&self) -> &str`.
-  - Dropping a `Relay` stops its thread and both clients.
+- Produces: `pipe::Pipe::new(in_rate: u32, in_channels: u16, out_rate: u32, out_channels: u16, target_frames: usize) -> Pipe`; `push(&mut self, interleaved: &[f32])`; `pull(&mut self, out: &mut [f32])` (silence on underrun); `queued_frames(&self) -> usize` (output-rate frames).
 - Behaviour:
-  - The relay runs on its own thread with MTA COM.
-  - The capture side is `IAudioClient` shared mode, event-driven, 10 ms buffer, on the capture endpoint. Its format is the capture `GetMixFormat`.
-  - The render side is `IAudioClient` shared mode with that same format plus `AUTOCONVERTPCM | SRC_DEFAULT_QUALITY`, using a 30 ms buffer.
-  - Each capture event, the thread copies all available packets into the render buffer. It writes silence for `AUDCLNT_BUFFERFLAGS_SILENT` packets and drops what doesn't fit, rather than blocking.
-  - Volume is applied through the render client's `ISimpleAudioVolume` (audio-sink's own mixer entry).
-  - The thread stops when its stop flag is set, or after 2 s with no capture event. That timeout raises a `restart needed` flag that the owner polls: `Relay::stalled(&self) -> bool`.
+  - Channel map: mono goes to both channels, stereo to the first two of N, and N channels down to stereo by taking the first two.
+  - Resample with `rubato` when the rates differ, adding at most one small chunk of internal delay.
+  - Keep `queued_frames` near `target_frames` by nudging the resample ratio in proportion to the error, at most ±0.5%.
+  - If the queue exceeds `4 × target_frames`, drop the oldest excess at once.
+
+- [ ] **Step 1: Failing tests:**
+  - `same_rate_passes_samples_through`: 48 kHz to 48 kHz stereo; pushed samples come out unchanged once the queue reaches its target.
+  - `mono_input_fills_both_channels`.
+  - `resampling_keeps_duration`: push 1 s of 44.1 kHz in 441-frame chunks and pull 48 kHz in 480-frame chunks; total non-silent frames pulled are within ±1% of 48000.
+  - `queue_settles_near_target_under_drift`: pull at −0.2% against the push rate for 30 simulated seconds; after 5 s, `queued_frames` stays within `target ± target/2`.
+  - `underrun_outputs_silence`.
+  - `backlog_is_dropped`: push 1 s at once, then pull; the queue is ≤ 4 × target.
+- [ ] **Step 2:** Run `cargo test pipe` and expect FAIL.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run `cargo test` and expect everything to pass.
+- [ ] **Step 5:** Commit `feat: low-latency relay pipe with drift-corrected resampling`.
+
+### Task 4b: The relay (Windows)
+
+**Files:** Create `src/win/relay.rs`. Modify `src/win/audio.rs`, and the `windows` crate features needed for MMCSS (`AvSetMmThreadCharacteristicsW`).
+
+**Interfaces:**
+- Consumes: `pipe::Pipe`.
+- Produces:
+  - `win::audio::Audio::capture_id(&self, device_id: &str) -> Option<String>`.
+  - `win::relay::Relay::start(capture_id: &str, render_id: &str, volume: u8) -> windows::core::Result<Relay>`.
+  - `Relay::set_volume(&self, volume: u8)`, `Relay::render_id(&self) -> &str`, `Relay::stalled(&self) -> bool`, `Relay::latency_ms(&self) -> f32`.
+  - Dropping a `Relay` stops it.
+- Behaviour:
+  - The relay runs on one thread with MTA COM and MMCSS "Pro Audio".
+  - Capture and render each use `IAudioClient3` with the minimum shared period (event callback), falling back as described in Global Constraints.
+  - The thread waits on the capture, render and stop events:
+    - **Capture event:** drain all packets into `Pipe::push`, writing silence for silent-flagged packets and converting 16-bit PCM to f32 when the mix format isn't float.
+    - **Render event:** fill the free frames via `Pipe::pull`.
+  - `target_frames` is 2 render periods.
+  - Volume goes through the render client's `ISimpleAudioVolume`.
+  - `stalled()` becomes true after 2 s without a capture event.
+  - `latency_ms` is the capture period plus the queued frames plus the render padding, in ms. It is logged every 5 s while the popup is open.
 
 - [ ] **Step 1:** Implement.
 - [ ] **Step 2:** Run `cargo xwin check` and expect it to be clean.
-- [ ] **Step 3:** Commit `feat: WASAPI relay from the A2DP sink to a chosen device`.
+- [ ] **Step 3:** Commit `feat: IAudioClient3 low-latency relay`.
 
 ### Task 5: Wire output selection into the engine thread
 
 **Files:** Modify `src/app.rs`, `src/main.rs` (if `Snapshot` changes), `src/ui/mod.rs` (`UiCommand::SetOutput(String, Option<OutputChoice>)`).
 
 **Interfaces:**
-- Consumes: Tasks 1–4.
+- Consumes: Tasks 1–4b.
 - Behaviour, all on the engine thread:
   - **Device list:** `outputs` is refreshed with `win::outputs::list()` on `Visible(true)`, on `ApplyOutput`, and on every Tick.
   - **`reconcile()`** runs after every input and tick:
