@@ -21,6 +21,7 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           awk -v h="## [$v]" 'index($0, h) == 1 {on = 1; next} on && /^## \[/ {exit} on && !/^\[[^]]*\]: / {print}' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
+          if grep -v '^[[:space:]]*$' notes.md | grep -vE '^- (feat|bugfix|perf|deps|docs|chore|security): '; then echo "CHANGELOG.md lines for $v must start with feat:, bugfix:, perf:, deps:, docs:, chore: or security:"; exit 1; fi
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --lib
       - run: cargo build --release

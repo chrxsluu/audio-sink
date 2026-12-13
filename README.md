@@ -69,8 +69,8 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 ## Releasing
 
 1. Set `version` in `Cargo.toml`.
-2. Add a `## [x.y.z] - date` section to [CHANGELOG.md](CHANGELOG.md) describing the release.
-3. Push a `vx.y.z` tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match `Cargo.toml` or the changelog has no section for the version.
+2. Add a `## [x.y.z] - date` section to [CHANGELOG.md](CHANGELOG.md), one line per change, each starting with its type (`feat:`, `bugfix:`, `perf:`, `deps:`, `docs:`, `chore:` or `security:`).
+3. Push a `vx.y.z` tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match `Cargo.toml`, the changelog has no section for the version, or a line in it has no type.
 
 ## Licence
 
