@@ -26,6 +26,7 @@ mod windows_main {
         hwnd: isize,
         focused_once: bool,
         visible: bool,
+        shown_at: std::time::Instant,
         frames: u32,
         resizes: u32,
         window_start: std::time::Instant,
@@ -54,6 +55,7 @@ mod windows_main {
             while let Ok(show) = self.shows.try_recv() {
                 self.focused_once = false;
                 self.visible = true;
+                self.shown_at = std::time::Instant::now();
                 let _ = self.tx.send(Msg::Ui(UiCommand::Visible(true)));
                 match show {
                     Show::Main => self.popup.reset(),
@@ -83,9 +85,12 @@ mod windows_main {
             match ui.ctx().input(|i| i.viewport().focused) {
                 Some(true) => self.focused_once = true,
                 Some(false) if self.focused_once => hide = true,
+                _ if self.visible && !self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_secs(5) => {
+                    hide = true
+                }
                 _ => {}
             }
-            if hide {
+            if hide || (self.visible && !popup::is_visible(self.hwnd)) {
                 self.hide();
             }
             if self.visible {
@@ -130,15 +135,17 @@ mod windows_main {
                 let ctx = cc.egui_ctx.clone();
                 let tray_tx = Mutex::new(tx.clone());
                 let tray_show = Mutex::new(show_tx.clone());
+                let open_at_press = std::sync::atomic::AtomicBool::new(false);
                 let tray = tray::spawn(move |event| {
                     let show = |kind, anchor| {
-                        let _ = tray_show.lock().unwrap().send(kind);
                         popup::show_at(hwnd, anchor);
+                        let _ = tray_show.lock().unwrap().send(kind);
                         ctx.request_repaint();
                     };
                     match event {
+                        TrayEvent::Press => open_at_press.store(popup::is_visible(hwnd), std::sync::atomic::Ordering::Relaxed),
                         TrayEvent::Click(x, y) => {
-                            if !popup::hidden_just_now() {
+                            if !open_at_press.swap(false, std::sync::atomic::Ordering::Relaxed) {
                                 show(Show::Main, Some((x, y)));
                             }
                         }
@@ -153,8 +160,8 @@ mod windows_main {
                 let ctx = cc.egui_ctx.clone();
                 let signal = Mutex::new(show_tx);
                 instance.wait_show(move || {
-                    let _ = signal.lock().unwrap().send(Show::Main);
                     popup::show_at(hwnd, None);
+                    let _ = signal.lock().unwrap().send(Show::Main);
                     ctx.request_repaint();
                 });
                 std::mem::forget(instance);
@@ -167,6 +174,7 @@ mod windows_main {
                     hwnd,
                     focused_once: false,
                     visible: false,
+                    shown_at: std::time::Instant::now(),
                     frames: 0,
                     resizes: 0,
                     window_start: std::time::Instant::now(),

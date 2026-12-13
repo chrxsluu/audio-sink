@@ -2,14 +2,13 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetCursorPos, GetWindowRect, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    GetClientRect, GetCursorPos, GetWindowRect, HWND_TOPMOST, IsWindowVisible, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
     SetForegroundWindow, SetWindowPos, ShowWindow,
 };
 
 const GAP: i32 = 8;
 
 static LAST_REQUEST: AtomicI32 = AtomicI32::new(0);
-static HIDDEN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut _)
@@ -47,12 +46,11 @@ pub fn show_at(raw: isize, anchor: Option<(i32, i32)>) {
 }
 
 pub fn hide(raw: isize) {
-    *HIDDEN_AT.lock().unwrap() = Some(std::time::Instant::now());
     let _ = unsafe { ShowWindow(hwnd(raw), SW_HIDE) };
 }
 
-pub fn hidden_just_now() -> bool {
-    HIDDEN_AT.lock().unwrap().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
+pub fn is_visible(raw: isize) -> bool {
+    unsafe { IsWindowVisible(hwnd(raw)) }.as_bool()
 }
 
 pub fn fit(raw: isize, content: i32) -> bool {
