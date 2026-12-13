@@ -47,6 +47,8 @@ fn states() -> Vec<(&'static str, Screen, bool)> {
         ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false),
         ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false),
         ("Switching", current(status("switching to iPhone", Tone::Progress, false), 0.4, false), false),
+        ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false),
+        ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false),
         ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false),
         ("Fire TV off", Screen::Nothing { status: Some(status("Fire TV Stick 4K is off here.", Tone::Normal, false)), rows: idle_rows }, false),
         ("Bluetooth off", Screen::NoBluetooth, false),
@@ -70,7 +72,7 @@ impl eframe::App for Preview {
             ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
             let all = states();
             let mut popups = self.popups.iter_mut();
-            for chunk in all.chunks(5) {
+            for chunk in all.chunks(6) {
                 ui.horizontal_top(|ui| {
                     for (name, screen, _) in chunk {
                         let popup = popups.next().unwrap();
@@ -121,7 +123,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx);
-            cc.egui_ctx.set_zoom_factor(0.68);
+            cc.egui_ctx.set_zoom_factor(0.6);
             let popups = states()
                 .iter()
                 .map(|(_, _, settings)| {

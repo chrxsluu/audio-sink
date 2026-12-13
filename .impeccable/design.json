@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-13T01:08:12+00:00",
+  "title": "Design System: audio-sink",
+  "extensions": {
+    "colorMeta": {
+      "ink-white": {
+        "role": "primary",
+        "displayName": "Ink White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5e5e5e",
+          "#7a7a7a",
+          "#999999",
+          "#b8b8b8",
+          "#d6d6d6",
+          "#f2f2f2"
+        ]
+      },
+      "signal-amber": {
+        "role": "secondary",
+        "displayName": "Signal Amber",
+        "canonical": "#ffb000",
+        "tonalRamp": [
+          "#3c2f10",
+          "#725413",
+          "#ae7d0f",
+          "#f2a803",
+          "#f3bb3f",
+          "#eccc83",
+          "#eedfbe",
+          "#f8f4ec"
+        ]
+      },
+      "fault-red": {
+        "role": "tertiary",
+        "displayName": "Fault Red",
+        "canonical": "#f5666e",
+        "tonalRamp": [
+          "#3a1315",
+          "#6c191e",
+          "#a41820",
+          "#e3121d",
+          "#e84a53",
+          "#e6898f",
+          "#ebc1c3",
+          "#f7edee"
+        ]
+      },
+      "black-ground": {
+        "role": "neutral",
+        "displayName": "Black Ground",
+        "canonical": "#000000",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5e5e5e",
+          "#7a7a7a",
+          "#999999",
+          "#b8b8b8",
+          "#d6d6d6",
+          "#f2f2f2"
+        ]
+      },
+      "mute-grey": {
+        "role": "neutral",
+        "displayName": "Mute Grey",
+        "canonical": "#9a9a9a",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5e5e5e",
+          "#7a7a7a",
+          "#999999",
+          "#b8b8b8",
+          "#d6d6d6",
+          "#f2f2f2"
+        ]
+      },
+      "paper-chip": {
+        "role": "neutral",
+        "displayName": "Paper Chip",
+        "canonical": "#ededed",
+        "tonalRamp": [
+          "#262626",
+          "#424242",
+          "#5e5e5e",
+          "#7a7a7a",
+          "#999999",
+          "#b8b8b8",
+          "#d6d6d6",
+          "#f2f2f2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Device name or empty-state heading; single line, truncated."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Headers, the volume number, Progress and Problem status words."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Buttons, row names, links, normal status, checkbox titles."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Mute field labels above a list, hints, version line."
+      },
+      "chip": {
+        "displayName": "Chip",
+        "purpose": "PLAYING chip only, uppercase."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "none",
+        "value": "0s",
+        "purpose": "egui animation_time is 0: no hover, focus or page transitions."
+      },
+      {
+        "name": "meter-decay",
+        "value": "level = max(target, level * 0.85) per frame; phase += dt * 4",
+        "purpose": "The meter's peak decay and ripple; the only motion in the system."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Dotted square control; solid border on hover; no transition.",
+      "html": "<button class=\"ds-btn\">Restart audio</button>",
+      "css": ".ds-btn { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; font-weight: 400; color: #ffffff; background: #000000; border: 1px dotted #ffffff; border-radius: 0; height: 36px; padding: 0 16px; cursor: pointer; } .ds-btn:hover { border-style: solid; } .ds-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Busy Button",
+      "kind": "button",
+      "refersTo": "button-busy",
+      "description": "Transient ink-white fill while a restart runs; disabled.",
+      "html": "<button class=\"ds-btn-busy\" disabled>Restarting…</button>",
+      "css": ".ds-btn-busy { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; color: #000000; background: #ffffff; border: 0; border-radius: 0; height: 36px; padding: 0 16px; }"
+    },
+    {
+      "name": "Icon Button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "28px square with a painter-drawn gear or back chevron.",
+      "html": "<button class=\"ds-icon-btn\" aria-label=\"Settings\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\" stroke=\"#ffffff\"><circle cx=\"8\" cy=\"8\" r=\"3.6\" fill=\"none\" stroke-width=\"1.8\"/><path stroke-width=\"2.2\" d=\"M11.60 8.00L14.20 8.00\"/><path stroke-width=\"2.2\" d=\"M10.55 10.55L12.38 12.38\"/><path stroke-width=\"2.2\" d=\"M8.00 11.60L8.00 14.20\"/><path stroke-width=\"2.2\" d=\"M5.45 10.55L3.62 12.38\"/><path stroke-width=\"2.2\" d=\"M4.40 8.00L1.80 8.00\"/><path stroke-width=\"2.2\" d=\"M5.45 5.45L3.62 3.62\"/><path stroke-width=\"2.2\" d=\"M8.00 4.40L8.00 1.80\"/><path stroke-width=\"2.2\" d=\"M10.55 5.45L12.38 3.62\"/></svg></button>",
+      "css": ".ds-icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; padding: 0; background: #000000; border: 1px dotted #ffffff; border-radius: 0; cursor: pointer; } .ds-icon-btn:hover { border-style: solid; } .ds-icon-btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Link",
+      "kind": "custom",
+      "refersTo": "text-link",
+      "description": "Mute underlined action; ink white on hover or focus.",
+      "html": "<a class=\"ds-link\" href=\"#\">Turn on</a>",
+      "css": ".ds-link { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; color: #9a9a9a; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; } .ds-link:hover, .ds-link:focus-visible { color: #ffffff; } .ds-link:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Status Line",
+      "kind": "chip",
+      "refersTo": "playing-chip",
+      "description": "PLAYING chip, or tone mark plus words in the tone's colour.",
+      "html": "<div class=\"ds-status\"><span class=\"ds-chip\">PLAYING</span><span class=\"ds-mute\">quiet</span></div><div class=\"ds-status\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" aria-hidden=\"true\" fill=\"#ffb000\"><circle cx=\"10.50\" cy=\"6.00\" r=\"1.1\"/><circle cx=\"9.18\" cy=\"9.18\" r=\"1.1\"/><circle cx=\"6.00\" cy=\"10.50\" r=\"1.1\"/><circle cx=\"2.82\" cy=\"9.18\" r=\"1.1\"/><circle cx=\"1.50\" cy=\"6.00\" r=\"1.1\"/><circle cx=\"2.82\" cy=\"2.82\" r=\"1.1\"/><circle cx=\"6.00\" cy=\"1.50\" r=\"1.1\"/><circle cx=\"9.18\" cy=\"2.82\" r=\"1.1\"/></svg><b class=\"ds-amber\">reconnecting (try 2)</b></div><div class=\"ds-status\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" aria-hidden=\"true\" stroke=\"#f5666e\" stroke-width=\"1.6\"><path d=\"M2.5 2.5L9.5 9.5M2.5 9.5L9.5 2.5\"/></svg><b class=\"ds-red\">still silent after 3 restarts</b></div>",
+      "css": ".ds-status { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; display: flex; align-items: center; gap: 6px; background: #000000; padding: 2px 0; } .ds-chip { font-weight: 700; font-size: 12px; color: #000000; background: #ededed; padding: 1px 6px; border-radius: 0; } .ds-mute { color: #9a9a9a; } .ds-amber { color: #ffb000; } .ds-red { color: #f5666e; }"
+    },
+    {
+      "name": "Volume Slider",
+      "kind": "input",
+      "description": "Dotted track, solid fill to value, 10x16 square thumb, bold number.",
+      "html": "<div class=\"ds-slider\" role=\"slider\" tabindex=\"0\" aria-valuenow=\"70\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-label=\"Volume\"><div class=\"ds-track\"><div class=\"ds-fill\"></div><div class=\"ds-thumb\"></div></div><b>70</b></div>",
+      "css": ".ds-slider { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; color: #ffffff; background: #000000; display: flex; align-items: center; gap: 8px; width: 308px; height: 22px; } .ds-track { position: relative; flex: 1; height: 22px; background: linear-gradient(to right, #ffffff 50%, transparent 0) 0 50%/2px 1px repeat-x; } .ds-fill { position: absolute; left: 0; top: 10px; height: 3px; width: 70%; background: #ffffff; } .ds-thumb { position: absolute; left: calc(70% - 5px); top: 3px; width: 10px; height: 16px; background: #ffffff; } .ds-slider b { width: 32px; text-align: right; } .ds-slider:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }"
+    },
+    {
+      "name": "Checkbox Option",
+      "kind": "input",
+      "refersTo": "checkbox",
+      "description": "Square box with inner fill when on, title, grey hint, dotted rule below.",
+      "html": "<label class=\"ds-check\"><input type=\"checkbox\" checked><span class=\"ds-box\"></span><span><span class=\"ds-t\">Fix silent audio</span><span class=\"ds-h\">Restarts the sound when nothing comes through.</span></span></label>",
+      "css": ".ds-check { font-family: Hack, 'Hack Bold', monospace; display: flex; gap: 12px; width: 308px; padding: 10px 0; background: #000000; color: #ffffff; border-bottom: 1px dotted #ffffff; cursor: pointer; } .ds-check input { position: absolute; opacity: 0; } .ds-box { flex: none; width: 16px; height: 16px; margin-top: 2px; box-sizing: border-box; border: 1px solid #ffffff; } .ds-check input:checked + .ds-box { background: #ffffff; box-shadow: inset 0 0 0 3px #000000; } .ds-check input:focus-visible + .ds-box { outline: 2px solid #ffffff; outline-offset: 2px; } .ds-t { display: block; font-size: 14px; } .ds-h { display: block; font-size: 12px; color: #9a9a9a; }"
+    },
+    {
+      "name": "Device Row",
+      "kind": "custom",
+      "refersTo": "device-row",
+      "description": "Name left, tone status and underlined action right, between dotted rules.",
+      "html": "<div class=\"ds-rows\"><div class=\"ds-row\"><span>iPhone</span><span><span class=\"ds-mute\">ready</span> <a class=\"ds-link\" href=\"#\">Switch</a></span></div><div class=\"ds-row\"><span>Pixel Tablet</span><span><svg width=\"12\" height=\"12\" viewBox=\"0 0 12 12\" aria-hidden=\"true\" stroke=\"#f5666e\" stroke-width=\"1.6\"><path d=\"M2.5 2.5L9.5 9.5M2.5 9.5L9.5 2.5\"/></svg><b class=\"ds-red\">off</b> <a class=\"ds-link\" href=\"#\">Turn on</a></span></div></div>",
+      "css": ".ds-rows { font-family: Hack, 'Hack Bold', monospace; font-size: 14px; width: 308px; background: #000000; color: #ffffff; border-top: 1px dotted #ffffff; } .ds-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dotted #ffffff; } .ds-row > span:last-child { display: flex; align-items: center; gap: 4px; } .ds-mute { color: #9a9a9a; } .ds-red { color: #f5666e; } .ds-link { color: #9a9a9a; text-decoration: underline; } .ds-link:hover, .ds-link:focus-visible { color: #ffffff; }"
+    },
+    {
+      "name": "Meter",
+      "kind": "custom",
+      "description": "Full-bleed 18px Bayer 8x8 dither band, 2px cells, density follows level left to right.",
+      "html": "<svg class=\"ds-meter\" width=\"340\" height=\"18\" viewBox=\"0 0 170 9\" shape-rendering=\"crispEdges\" aria-hidden=\"true\"><rect width=\"170\" height=\"9\" fill=\"#000000\"/><path fill=\"#ffffff\" d=\"M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM4 0h1v1h-1zM5 0h1v1h-1zM6 0h1v1h-1zM7 0h1v1h-1zM8 0h1v1h-1zM9 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM13 0h1v1h-1zM14 0h1v1h-1zM15 0h1v1h-1zM16 0h1v1h-1zM17 0h1v1h-1zM18 0h1v1h-1zM20 0h1v1h-1zM21 0h1v1h-1zM22 0h1v1h-1zM24 0h1v1h-1zM26 0h1v1h-1zM28 0h1v1h-1zM30 0h1v1h-1zM32 0h1v1h-1zM34 0h1v1h-1zM36 0h1v1h-1zM38 0h1v1h-1zM40 0h1v1h-1zM41 0h1v1h-1zM42 0h1v1h-1zM44 0h1v1h-1zM45 0h1v1h-1zM46 0h1v1h-1zM48 0h1v1h-1zM49 0h1v1h-1zM50 0h1v1h-1zM52 0h1v1h-1zM53 0h1v1h-1zM54 0h1v1h-1zM56 0h1v1h-1zM58 0h1v1h-1zM60 0h1v1h-1zM62 0h1v1h-1zM64 0h1v1h-1zM66 0h1v1h-1zM68 0h1v1h-1zM70 0h1v1h-1zM72 0h1v1h-1zM74 0h1v1h-1zM76 0h1v1h-1zM78 0h1v1h-1zM80 0h1v1h-1zM82 0h1v1h-1zM84 0h1v1h-1zM86 0h1v1h-1zM88 0h1v1h-1zM90 0h1v1h-1zM92 0h1v1h-1zM94 0h1v1h-1zM96 0h1v1h-1zM98 0h1v1h-1zM100 0h1v1h-1zM104 0h1v1h-1zM106 0h1v1h-1zM108 0h1v1h-1zM110 0h1v1h-1zM112 0h1v1h-1zM114 0h1v1h-1zM116 0h1v1h-1zM118 0h1v1h-1zM120 0h1v1h-1zM122 0h1v1h-1zM124 0h1v1h-1zM126 0h1v1h-1zM128 0h1v1h-1zM130 0h1v1h-1zM132 0h1v1h-1zM136 0h1v1h-1zM152 0h1v1h-1zM156 0h1v1h-1zM158 0h1v1h-1zM160 0h1v1h-1zM162 0h1v1h-1zM164 0h1v1h-1zM168 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM8 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM15 1h1v1h-1zM17 1h1v1h-1zM19 1h1v1h-1zM21 1h1v1h-1zM23 1h1v1h-1zM25 1h1v1h-1zM27 1h1v1h-1zM29 1h1v1h-1zM31 1h1v1h-1zM33 1h1v1h-1zM35 1h1v1h-1zM37 1h1v1h-1zM39 1h1v1h-1zM41 1h1v1h-1zM43 1h1v1h-1zM45 1h1v1h-1zM47 1h1v1h-1zM49 1h1v1h-1zM51 1h1v1h-1zM53 1h1v1h-1zM55 1h1v1h-1zM57 1h1v1h-1zM59 1h1v1h-1zM61 1h1v1h-1zM65 1h1v1h-1zM69 1h1v1h-1zM73 1h1v1h-1zM75 1h1v1h-1zM77 1h1v1h-1zM79 1h1v1h-1zM81 1h1v1h-1zM83 1h1v1h-1zM85 1h1v1h-1zM87 1h1v1h-1zM89 1h1v1h-1zM91 1h1v1h-1zM93 1h1v1h-1zM117 1h1v1h-1zM121 1h1v1h-1zM125 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM4 2h1v1h-1zM5 2h1v1h-1zM6 2h1v1h-1zM7 2h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM11 2h1v1h-1zM12 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM15 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM19 2h1v1h-1zM20 2h1v1h-1zM22 2h1v1h-1zM24 2h1v1h-1zM26 2h1v1h-1zM28 2h1v1h-1zM30 2h1v1h-1zM32 2h1v1h-1zM34 2h1v1h-1zM36 2h1v1h-1zM38 2h1v1h-1zM40 2h1v1h-1zM42 2h1v1h-1zM43 2h1v1h-1zM44 2h1v1h-1zM46 2h1v1h-1zM47 2h1v1h-1zM48 2h1v1h-1zM50 2h1v1h-1zM51 2h1v1h-1zM52 2h1v1h-1zM54 2h1v1h-1zM56 2h1v1h-1zM58 2h1v1h-1zM60 2h1v1h-1zM62 2h1v1h-1zM64 2h1v1h-1zM66 2h1v1h-1zM68 2h1v1h-1zM70 2h1v1h-1zM72 2h1v1h-1zM74 2h1v1h-1zM76 2h1v1h-1zM78 2h1v1h-1zM80 2h1v1h-1zM82 2h1v1h-1zM84 2h1v1h-1zM86 2h1v1h-1zM88 2h1v1h-1zM90 2h1v1h-1zM92 2h1v1h-1zM94 2h1v1h-1zM96 2h1v1h-1zM98 2h1v1h-1zM102 2h1v1h-1zM106 2h1v1h-1zM110 2h1v1h-1zM112 2h1v1h-1zM114 2h1v1h-1zM116 2h1v1h-1zM118 2h1v1h-1zM120 2h1v1h-1zM122 2h1v1h-1zM124 2h1v1h-1zM126 2h1v1h-1zM128 2h1v1h-1zM130 2h1v1h-1zM134 2h1v1h-1zM154 2h1v1h-1zM158 2h1v1h-1zM162 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1zM5 3h1v1h-1zM7 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM15 3h1v1h-1zM17 3h1v1h-1zM19 3h1v1h-1zM21 3h1v1h-1zM23 3h1v1h-1zM25 3h1v1h-1zM27 3h1v1h-1zM31 3h1v1h-1zM33 3h1v1h-1zM35 3h1v1h-1zM37 3h1v1h-1zM39 3h1v1h-1zM41 3h1v1h-1zM43 3h1v1h-1zM45 3h1v1h-1zM47 3h1v1h-1zM49 3h1v1h-1zM51 3h1v1h-1zM53 3h1v1h-1zM55 3h1v1h-1zM57 3h1v1h-1zM59 3h1v1h-1zM75 3h1v1h-1zM79 3h1v1h-1zM81 3h1v1h-1zM83 3h1v1h-1zM87 3h1v1h-1zM91 3h1v1h-1zM0 4h1v1h-1zM1 4h1v1h-1zM2 4h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM6 4h1v1h-1zM7 4h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM16 4h1v1h-1zM17 4h1v1h-1zM18 4h1v1h-1zM20 4h1v1h-1zM21 4h1v1h-1zM22 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM28 4h1v1h-1zM30 4h1v1h-1zM32 4h1v1h-1zM34 4h1v1h-1zM36 4h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM40 4h1v1h-1zM41 4h1v1h-1zM42 4h1v1h-1zM44 4h1v1h-1zM45 4h1v1h-1zM46 4h1v1h-1zM48 4h1v1h-1zM49 4h1v1h-1zM50 4h1v1h-1zM52 4h1v1h-1zM53 4h1v1h-1zM54 4h1v1h-1zM56 4h1v1h-1zM58 4h1v1h-1zM60 4h1v1h-1zM62 4h1v1h-1zM64 4h1v1h-1zM66 4h1v1h-1zM68 4h1v1h-1zM70 4h1v1h-1zM72 4h1v1h-1zM74 4h1v1h-1zM76 4h1v1h-1zM78 4h1v1h-1zM80 4h1v1h-1zM82 4h1v1h-1zM84 4h1v1h-1zM86 4h1v1h-1zM88 4h1v1h-1zM90 4h1v1h-1zM92 4h1v1h-1zM94 4h1v1h-1zM96 4h1v1h-1zM98 4h1v1h-1zM100 4h1v1h-1zM102 4h1v1h-1zM104 4h1v1h-1zM108 4h1v1h-1zM110 4h1v1h-1zM112 4h1v1h-1zM114 4h1v1h-1zM116 4h1v1h-1zM118 4h1v1h-1zM120 4h1v1h-1zM122 4h1v1h-1zM124 4h1v1h-1zM126 4h1v1h-1zM128 4h1v1h-1zM130 4h1v1h-1zM132 4h1v1h-1zM136 4h1v1h-1zM148 4h1v1h-1zM152 4h1v1h-1zM156 4h1v1h-1zM158 4h1v1h-1zM160 4h1v1h-1zM164 4h1v1h-1zM1 5h1v1h-1zM3 5h1v1h-1zM5 5h1v1h-1zM7 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM15 5h1v1h-1zM17 5h1v1h-1zM19 5h1v1h-1zM21 5h1v1h-1zM23 5h1v1h-1zM25 5h1v1h-1zM27 5h1v1h-1zM29 5h1v1h-1zM31 5h1v1h-1zM33 5h1v1h-1zM35 5h1v1h-1zM37 5h1v1h-1zM39 5h1v1h-1zM41 5h1v1h-1zM43 5h1v1h-1zM45 5h1v1h-1zM47 5h1v1h-1zM49 5h1v1h-1zM51 5h1v1h-1zM53 5h1v1h-1zM55 5h1v1h-1zM57 5h1v1h-1zM61 5h1v1h-1zM65 5h1v1h-1zM69 5h1v1h-1zM73 5h1v1h-1zM77 5h1v1h-1zM79 5h1v1h-1zM81 5h1v1h-1zM83 5h1v1h-1zM85 5h1v1h-1zM87 5h1v1h-1zM89 5h1v1h-1zM93 5h1v1h-1zM117 5h1v1h-1zM121 5h1v1h-1zM125 5h1v1h-1zM0 6h1v1h-1zM2 6h1v1h-1zM3 6h1v1h-1zM4 6h1v1h-1zM5 6h1v1h-1zM6 6h1v1h-1zM7 6h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM10 6h1v1h-1zM11 6h1v1h-1zM12 6h1v1h-1zM13 6h1v1h-1zM14 6h1v1h-1zM15 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h1v1h-1zM28 6h1v1h-1zM30 6h1v1h-1zM32 6h1v1h-1zM34 6h1v1h-1zM36 6h1v1h-1zM38 6h1v1h-1zM40 6h1v1h-1zM42 6h1v1h-1zM43 6h1v1h-1zM44 6h1v1h-1zM46 6h1v1h-1zM47 6h1v1h-1zM48 6h1v1h-1zM50 6h1v1h-1zM52 6h1v1h-1zM54 6h1v1h-1zM56 6h1v1h-1zM58 6h1v1h-1zM60 6h1v1h-1zM62 6h1v1h-1zM64 6h1v1h-1zM66 6h1v1h-1zM68 6h1v1h-1zM70 6h1v1h-1zM72 6h1v1h-1zM74 6h1v1h-1zM76 6h1v1h-1zM78 6h1v1h-1zM80 6h1v1h-1zM82 6h1v1h-1zM84 6h1v1h-1zM86 6h1v1h-1zM88 6h1v1h-1zM90 6h1v1h-1zM92 6h1v1h-1zM94 6h1v1h-1zM96 6h1v1h-1zM98 6h1v1h-1zM102 6h1v1h-1zM106 6h1v1h-1zM110 6h1v1h-1zM114 6h1v1h-1zM116 6h1v1h-1zM118 6h1v1h-1zM120 6h1v1h-1zM122 6h1v1h-1zM124 6h1v1h-1zM126 6h1v1h-1zM128 6h1v1h-1zM130 6h1v1h-1zM134 6h1v1h-1zM154 6h1v1h-1zM158 6h1v1h-1zM162 6h1v1h-1zM166 6h1v1h-1zM1 7h1v1h-1zM3 7h1v1h-1zM5 7h1v1h-1zM7 7h1v1h-1zM9 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM15 7h1v1h-1zM17 7h1v1h-1zM19 7h1v1h-1zM21 7h1v1h-1zM23 7h1v1h-1zM27 7h1v1h-1zM31 7h1v1h-1zM35 7h1v1h-1zM37 7h1v1h-1zM39 7h1v1h-1zM41 7h1v1h-1zM43 7h1v1h-1zM45 7h1v1h-1zM47 7h1v1h-1zM49 7h1v1h-1zM51 7h1v1h-1zM53 7h1v1h-1zM55 7h1v1h-1zM59 7h1v1h-1zM75 7h1v1h-1zM79 7h1v1h-1zM83 7h1v1h-1zM85 7h1v1h-1zM87 7h1v1h-1zM91 7h1v1h-1zM0 8h1v1h-1zM1 8h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM6 8h1v1h-1zM7 8h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM10 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM14 8h1v1h-1zM15 8h1v1h-1zM16 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM24 8h1v1h-1zM26 8h1v1h-1zM28 8h1v1h-1zM30 8h1v1h-1zM32 8h1v1h-1zM34 8h1v1h-1zM36 8h1v1h-1zM38 8h1v1h-1zM40 8h1v1h-1zM41 8h1v1h-1zM42 8h1v1h-1zM44 8h1v1h-1zM45 8h1v1h-1zM46 8h1v1h-1zM48 8h1v1h-1zM49 8h1v1h-1zM50 8h1v1h-1zM52 8h1v1h-1zM53 8h1v1h-1zM54 8h1v1h-1zM56 8h1v1h-1zM58 8h1v1h-1zM60 8h1v1h-1zM62 8h1v1h-1zM64 8h1v1h-1zM66 8h1v1h-1zM68 8h1v1h-1zM70 8h1v1h-1zM72 8h1v1h-1zM74 8h1v1h-1zM76 8h1v1h-1zM78 8h1v1h-1zM80 8h1v1h-1zM82 8h1v1h-1zM84 8h1v1h-1zM86 8h1v1h-1zM88 8h1v1h-1zM90 8h1v1h-1zM92 8h1v1h-1zM94 8h1v1h-1zM96 8h1v1h-1zM98 8h1v1h-1zM100 8h1v1h-1zM104 8h1v1h-1zM106 8h1v1h-1zM108 8h1v1h-1zM110 8h1v1h-1zM112 8h1v1h-1zM114 8h1v1h-1zM116 8h1v1h-1zM118 8h1v1h-1zM120 8h1v1h-1zM122 8h1v1h-1zM124 8h1v1h-1zM126 8h1v1h-1zM128 8h1v1h-1zM130 8h1v1h-1zM132 8h1v1h-1zM136 8h1v1h-1zM152 8h1v1h-1zM156 8h1v1h-1zM158 8h1v1h-1zM160 8h1v1h-1zM162 8h1v1h-1zM164 8h1v1h-1zM168 8h1v1h-1z\"/></svg>",
+      "css": ".ds-meter { display: block; width: 340px; height: 18px; image-rendering: pixelated; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The 1-Bit Control Panel",
+    "overview": "**Creative North Star: \"The 1-Bit Control Panel\"**\n\naudio-sink is a black panel the owner opens rarely, reads at a glance, and closes. It is built from white monospace, dotted 1px lines, square corners and one band of ordered dither. That band is the meter, and it proves that sound is really coming through. The world deliberately rejects the Windows flyout default of mica, rounded cards and a blue accent.\n\nDensity is low and vertical: one column 340px wide, a heading, a status line, one slider, two buttons and a short ruled list. Hierarchy comes from size, weight and grey. Colour carries state and nothing else. Nothing transitions, and the meter is the only thing that moves.",
+    "keyCharacteristics": [
+      "Black ground, white Hack in two weights, one grey.",
+      "Dotted 1px lines at rest; solid only under the pointer, for focus, and for value marks (slider fill and thumb, checkbox, link underline).",
+      "Square everywhere; no shadows, no fills behind content.",
+      "Amber and red are state signals, always paired with words.",
+      "A full-bleed 18px Bayer dither meter under the header."
+    ],
+    "rules": [
+      {
+        "name": "The Three Tones Rule",
+        "body": "Every status has one of three tones. Normal is Mute Grey regular with no mark. Progress is Signal Amber bold with the dotted ring. Problem is Fault Red bold with the cross. Nothing is coloured for decoration, emphasis or links.",
+        "section": "colors"
+      },
+      {
+        "name": "The Word First Rule",
+        "body": "A state is always spelled out in words. The ring, the cross and the colour reinforce the word and are never its only carrier; the accessible name carries the full sentence.",
+        "section": "colors"
+      },
+      {
+        "name": "The Paper Chip Rule",
+        "body": "The filled Paper Chip is for PLAYING alone. The one other inversion is the transient busy button (\"Restarting…\"), which fills with Ink White.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Face Rule",
+        "body": "One family, two weights (400 and 700). Hierarchy comes from size, weight and grey, never from a second face.",
+        "section": "typography"
+      },
+      {
+        "name": "The Field Label Rule",
+        "body": "A small grey label names the list directly beneath it. It is never set above a heading as a decorative kicker.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Layer Rule",
+        "body": "Nothing casts a shadow, floats or changes background to show depth. The only fills are value marks (slider, checkbox), the chip and the busy button.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Dotted Rule Rule",
+        "body": "Separation at rest is a dotted 1px line. Between content, rules run horizontal only; dotted boxes belong to the popup's edge and to controls, never to groups of content.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Dither Rule",
+        "body": "Ordered Bayer 8×8 dither appears in one place: the meter, 170×9 cells drawn nearest-neighbour into the 340×18px band under the header, so each cell is 2px. It bleeds through the side padding to both edges of the popup. Never under text.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** separate content with full-width dotted 1px horizontal rules (2px pitch).",
+      "**Do** give every control a dotted border at rest that turns solid on hover, and the 2px focus ring 3px outside.",
+      "**Do** spell every state in words, coloured by the Three Tones Rule, with the ring or cross beside Progress and Problem.",
+      "**Do** keep type to Hack at 400 and 700, sized 20, 14 and 12px.",
+      "**Do** let the meter bleed to both edges of the popup."
+    ],
+    "donts": [
+      "**Don't** round a corner, add a shadow, or fill a content area with any colour but Black Ground.",
+      "**Don't** use mica, translucency, rounded cards or a blue accent (the Windows flyout default this world refuses).",
+      "**Don't** use Signal Amber, Fault Red or Paper Chip for decoration, emphasis or links.",
+      "**Don't** add transitions or a second moving element; the meter is the only motion.",
+      "**Don't** put dither anywhere but the meter band, and never under text.",
+      "**Don't** draw an icon with a font glyph or emoji; marks are painted shapes."
+    ]
+  }
+}

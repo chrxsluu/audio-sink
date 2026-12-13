@@ -36,6 +36,8 @@ const MAX_ROWS: usize = 6;
 
 pub struct Popup {
     page: Page,
+    settings_direct: bool,
+    clear_focus: bool,
     level: f32,
     t: f32,
     meter: Option<TextureHandle>,
@@ -44,29 +46,41 @@ pub struct Popup {
 
 impl Default for Popup {
     fn default() -> Self {
-        Popup { page: Page::Main, level: 0.0, t: 0.0, meter: None, animate: true }
+        Popup { page: Page::Main, settings_direct: false, clear_focus: false, level: 0.0, t: 0.0, meter: None, animate: true }
     }
 }
 
 impl Popup {
     pub fn open_settings(&mut self) {
-        self.page = Page::Settings;
+        self.go(Page::Settings);
+        self.settings_direct = true;
     }
 
     pub fn reset(&mut self) {
-        self.page = Page::Main;
+        self.go(Page::Main);
+    }
+
+    fn go(&mut self, page: Page) {
+        self.page = page;
+        self.settings_direct = false;
+        self.clear_focus = true;
     }
 
     pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, version: &str) -> Vec<UiCommand> {
         let mut cmds = Vec::new();
+        if std::mem::take(&mut self.clear_focus)
+            && let Some(id) = ui.memory(|m| m.focused())
+        {
+            ui.memory_mut(|m| m.surrender_focus(id));
+        }
         if ui.input(|i| i.key_pressed(Key::Escape)) {
-            if self.page == Page::Settings {
-                self.page = Page::Main;
+            if self.page == Page::Settings && !self.settings_direct {
+                self.go(Page::Main);
             } else {
                 cmds.push(UiCommand::Close);
             }
         }
-        egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 }).show(ui, |ui| {
+        let frame = egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 }).show(ui, |ui| {
             ui.set_width(theme::WIDTH - 2.0 * PAD);
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             match self.page {
@@ -74,39 +88,49 @@ impl Popup {
                 Page::Settings => self.settings(ui, settings, version, &mut cmds),
             }
         });
+        dotted_rect(ui.painter(), frame.response.rect.shrink(0.5), INK);
         cmds
     }
 
     fn main(&mut self, ui: &mut Ui, screen: &Screen, cmds: &mut Vec<UiCommand>) {
-        ui.horizontal(|ui| {
+        let row = vec2(ui.available_width(), 28.0);
+        ui.allocate_ui_with_layout(row, egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.label(egui::RichText::new("audio-sink").font(theme::strong(14.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, "Settings", glyphs::gear).clicked() {
-                    self.page = Page::Settings;
+                    self.go(Page::Settings);
                 }
             });
         });
         ui.add_space(10.0);
-        let peak = if let Screen::Current { peak, .. } = screen { *peak } else { 0.0 };
-        self.meter(ui, peak);
+        let (peak, live) = if let Screen::Current { peak, .. } = screen { (*peak, true) } else { (0.0, false) };
+        self.meter(ui, peak, live);
         ui.add_space(14.0);
         match screen {
             Screen::NoBluetooth => {
-                status_line(ui, &Status { text: "Bluetooth is off".into(), tone: Tone::Problem, chip: false, a11y: "Bluetooth is off".into() });
+                let response = ui
+                    .horizontal(|ui| {
+                        let (rect, _) = ui.allocate_exact_size(vec2(16.0, 26.0), Sense::hover());
+                        glyphs::cross(ui.painter(), rect.center(), 5.0, RED);
+                        ui.add_space(4.0);
+                        painted_text(ui, "Bluetooth is off", theme::strong(20.0), RED);
+                    })
+                    .response;
+                response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, "Bluetooth is off"));
                 ui.add_space(16.0);
                 if button(ui, "Open Bluetooth settings", false, ui.available_width()).clicked() {
                     cmds.push(UiCommand::OpenBluetoothSettings);
                 }
             }
             Screen::NoDevices => {
-                ui.label(egui::RichText::new("No paired sources").font(theme::strong(20.0)).color(MUTE));
+                truncated(ui, "No paired sources", theme::strong(20.0), MUTE, Role::Heading);
                 ui.add_space(16.0);
                 if button(ui, "Pair a device", false, ui.available_width()).clicked() {
                     cmds.push(UiCommand::OpenBluetoothSettings);
                 }
             }
             Screen::Nothing { status, rows } => {
-                ui.label(egui::RichText::new("Nothing playing").font(theme::strong(20.0)).color(MUTE));
+                truncated(ui, "Nothing playing", theme::strong(20.0), MUTE, Role::Heading);
                 if let Some(status) = status {
                     ui.add_space(2.0);
                     status_line(ui, status);
@@ -115,7 +139,7 @@ impl Popup {
                 device_rows(ui, "Sources", rows, cmds);
             }
             Screen::Current { id, name, volume, status, restart_busy, rows, .. } => {
-                truncated(ui, name, theme::strong(20.0), INK);
+                truncated(ui, name, theme::strong(20.0), INK, Role::Heading);
                 ui.add_space(2.0);
                 status_line(ui, status);
                 ui.add_space(16.0);
@@ -141,7 +165,7 @@ impl Popup {
         }
     }
 
-    fn meter(&mut self, ui: &mut Ui, peak: f32) {
+    fn meter(&mut self, ui: &mut Ui, peak: f32, live: bool) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
         let full = rect.expand2(vec2(PAD, 0.0));
         let target = (peak * 1.4).min(1.0);
@@ -153,7 +177,10 @@ impl Popup {
             self.t += ui.input(|i| i.stable_dt).min(0.1) * 4.0;
         }
         let (w, h) = METER_CELLS;
-        let mask = meter_mask(w, h, self.level, self.t);
+        let mut mask = meter_mask(w, h, self.level, self.t);
+        if live && self.level == 0.0 {
+            mask[(h - 1) * w..].iter_mut().step_by(2).for_each(|lit| *lit = true);
+        }
         let pixels = mask.iter().map(|lit| if *lit { INK } else { BG }).collect();
         let image = ColorImage::new([w, h], pixels);
         match &mut self.meter {
@@ -172,7 +199,7 @@ impl Popup {
     fn settings(&mut self, ui: &mut Ui, settings: &Settings, version: &str, cmds: &mut Vec<UiCommand>) {
         ui.horizontal(|ui| {
             if icon_button(ui, "Back", glyphs::back).clicked() {
-                self.page = Page::Main;
+                self.go(Page::Main);
             }
             ui.add_space(2.0);
             ui.label(egui::RichText::new("Settings").font(theme::strong(14.0)));
@@ -237,7 +264,7 @@ fn focus_ring(ui: &Ui, response: &Response) {
 
 fn button(ui: &mut Ui, label: &str, filled: bool, width: f32) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, !filled, label));
     let painter = ui.painter();
     if filled {
         painter.rect_filled(rect, 0.0, INK);
@@ -267,8 +294,8 @@ fn icon_button(ui: &mut Ui, label: &str, draw: fn(&Painter, Rect, Color32)) -> R
 
 fn link(ui: &mut Ui, label: &str) -> Response {
     let galley = ui.painter().layout_no_wrap(label.into(), theme::body(), MUTE);
-    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(0.0, 4.0), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Link, true, label));
+    let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
     let color = if response.hovered() || response.has_focus() { INK } else { MUTE };
     ui.painter().text(rect.left_top(), Align2::LEFT_TOP, label, theme::body(), color);
     let y = rect.top() + galley.size().y + 1.5;
@@ -293,6 +320,16 @@ fn glyph(painter: &Painter, tone: Tone, center: egui::Pos2) {
     }
 }
 
+fn tone_font(tone: Tone) -> FontId {
+    if tone == Tone::Normal { theme::body() } else { theme::strong(14.0) }
+}
+
+fn painted_text(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+    let galley = ui.painter().layout_no_wrap(text.into(), font, color);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
+    ui.painter().galley(rect.min, galley, color);
+}
+
 fn status_line(ui: &mut Ui, status: &Status) {
     let response = ui
         .horizontal(|ui| {
@@ -308,20 +345,20 @@ fn status_line(ui: &mut Ui, status: &Status) {
                 glyph(ui.painter(), status.tone, rect.center());
             }
             if !status.text.is_empty() {
-                ui.label(egui::RichText::new(&status.text).font(theme::body()).color(tone_color(status.tone)));
+                painted_text(ui, &status.text, tone_font(status.tone), tone_color(status.tone));
             }
         })
         .response;
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &status.a11y));
 }
 
-fn truncated(ui: &mut Ui, text: &str, font: FontId, color: Color32) {
+fn truncated(ui: &mut Ui, text: &str, font: FontId, color: Color32, role: Role) {
     let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
     job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width());
     let galley = ui.painter().layout_job(job);
     let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::hover());
     ui.painter().galley(rect.min, galley, color);
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    response.widget_info(|| WidgetInfo::labeled(role, true, text));
 }
 
 fn volume_slider(ui: &mut Ui, value: u8, name: &str) -> Option<u8> {
@@ -336,6 +373,8 @@ fn volume_slider(ui: &mut Ui, value: u8, name: &str) -> Option<u8> {
             v = (((p.x - rect.left()) / rect.width()) * 100.0).round() as i32;
         }
         if response.has_focus() {
+            let filter = egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, ..Default::default() };
+            ui.memory_mut(|m| m.set_focus_lock_filter(response.id, filter));
             ui.input(|i| {
                 for (key, delta) in [(Key::ArrowRight, 1), (Key::ArrowUp, 1), (Key::ArrowLeft, -1), (Key::ArrowDown, -1), (Key::PageUp, 10), (Key::PageDown, -10)] {
                     if i.key_pressed(key) {
@@ -383,11 +422,11 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                     RowAction::TurnOn => "Turn on",
                 };
                 let right = 140.0;
-                ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| truncated(ui, &row.name, theme::body(), INK));
+                ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| truncated(ui, &row.name, theme::body(), INK, Role::Label));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let label = format!("{action} {}", row.name);
                     let r = link(ui, action);
-                    r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &label));
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                     if r.clicked() {
                         cmds.push(match row.action {
                             RowAction::Switch => UiCommand::Switch(row.id.clone()),
@@ -396,7 +435,7 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                         });
                     }
                     ui.add_space(4.0);
-                    ui.label(egui::RichText::new(&row.status).font(theme::body()).color(tone_color(row.tone)));
+                    painted_text(ui, &row.status, tone_font(row.tone), tone_color(row.tone));
                     if row.tone != Tone::Normal {
                         let (rect, _) = ui.allocate_exact_size(vec2(12.0, 18.0), Sense::hover());
                         glyph(ui.painter(), row.tone, rect.center());
@@ -424,6 +463,7 @@ fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
         *value = !*value;
     }
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *value, title));
+    ui.ctx().accesskit_node_builder(response.id, |b| b.set_description(hint));
     let painter = ui.painter();
     let bx = Rect::from_min_size(pos2(rect.left(), top + 12.0), vec2(16.0, 16.0));
     painter.rect_stroke(bx, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
@@ -433,8 +473,6 @@ fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
     painter.text(pos2(rect.left() + 28.0, top + 10.0), Align2::LEFT_TOP, title, theme::body(), INK);
     painter.galley(pos2(rect.left() + 28.0, top + 30.0), hint_galley, MUTE);
     dotted_hline(painter, rect.left(), rect.right(), rect.bottom() - 1.0);
-    if response.has_focus() {
-        painter.rect_stroke(bx.expand(3.0), 0.0, Stroke::new(2.0, INK), egui::StrokeKind::Middle);
-    }
+    focus_ring(ui, &response);
     response.clicked()
 }

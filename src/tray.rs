@@ -150,6 +150,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
+// ponytail: taskbar theme is read once at startup; rebuild the icons on WM_SETTINGCHANGE if theme switching matters.
 fn light_taskbar() -> bool {
     let mut value = 0u32;
     let mut size = 4u32;

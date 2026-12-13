@@ -149,6 +149,11 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
     }
 }
 
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
+}
+
 pub fn tray(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
     if !engine.radio_on() {
         return (TrayState::Problem, "audio-sink: Bluetooth is off".into());
@@ -156,15 +161,19 @@ pub fn tray(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
     let Some(id) = engine.playing() else {
         let busy = matches!(engine.activity(), Activity::Reconnecting { .. } | Activity::Resuming);
         let state = if busy { TrayState::Progress } else { TrayState::Idle };
-        return (state, "audio-sink: nothing playing".into());
+        let tip = match nothing_status(engine) {
+            Some(s) if s.tone == Tone::Normal => s.a11y,
+            Some(s) => lower_first(&s.a11y),
+            None => "nothing playing".into(),
+        };
+        return (state, format!("audio-sink: {tip}"));
     };
-    let tip = format!("audio-sink: {} playing", name_of(engine, id));
-    let state = if audio.exhausted {
-        TrayState::Problem
-    } else if audio.restarting.is_some() || matches!(engine.activity(), Activity::Switching { .. }) {
-        TrayState::Progress
-    } else {
-        TrayState::Playing
+    let status = current_status(engine, audio);
+    let tip = format!("audio-sink: {}, {}", name_of(engine, id), lower_first(&status.a11y));
+    let state = match status.tone {
+        Tone::Problem => TrayState::Problem,
+        Tone::Progress => TrayState::Progress,
+        Tone::Normal => TrayState::Playing,
     };
     (state, tip)
 }
@@ -305,9 +314,18 @@ mod tests {
             }
         }
         assert_eq!(tray(&gone, &AudioState::default()), (TrayState::Idle, "audio-sink: nothing playing".into()));
-        assert_eq!(tray(&playing(), &audible()), (TrayState::Playing, "audio-sink: Fire TV Stick 4K playing".into()));
+        assert_eq!(tray(&playing(), &audible()), (TrayState::Playing, "audio-sink: Fire TV Stick 4K, playing".into()));
         let exhausted = AudioState { exhausted: true, is_streaming: Some(true), ..AudioState::default() };
-        assert_eq!(tray(&playing(), &exhausted).0, TrayState::Problem);
+        assert_eq!(
+            tray(&playing(), &exhausted),
+            (TrayState::Problem, "audio-sink: Fire TV Stick 4K, still silent after 3 restarts".into())
+        );
+        let mut rc = playing();
+        rc.step(Input::Closed { id: "fire".into() }, t0);
+        assert_eq!(tray(&rc, &AudioState::default()), (TrayState::Progress, "audio-sink: reconnecting, try 1".into()));
+        let mut off = playing();
+        off.step(Input::TurnOff { id: "fire".into() }, t0);
+        assert_eq!(tray(&off, &AudioState::default()).1, "audio-sink: Fire TV Stick 4K is off here.");
         let restarting = AudioState { restarting: Some(1), ..audible() };
         assert_eq!(tray(&playing(), &restarting).0, TrayState::Progress);
         let mut radio = playing();

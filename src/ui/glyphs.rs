@@ -15,12 +15,11 @@ pub fn cross(painter: &Painter, center: Pos2, half: f32, color: Color32) {
 
 pub fn gear(painter: &Painter, rect: Rect, color: Color32) {
     let c = rect.center();
-    let s = Stroke::new(1.5, color);
-    painter.circle_stroke(c, 2.6, s);
+    painter.circle_stroke(c, 3.6, Stroke::new(1.8, color));
     for i in 0..8 {
         let a = i as f32 * std::f32::consts::TAU / 8.0;
         let d = vec2(a.cos(), a.sin());
-        painter.line_segment([c + d * 4.6, c + d * 6.4], s);
+        painter.line_segment([c + d * 3.6, c + d * 6.2], Stroke::new(2.2, color));
     }
 }
 
