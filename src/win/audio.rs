@@ -67,6 +67,10 @@ impl Audio {
         sample
     }
 
+    pub fn capture_id(&self, device_id: &str) -> Option<String> {
+        self.bindings.get(device_id).map(|b| b.capture_id.clone())
+    }
+
     pub fn peak(&mut self, device_id: &str) -> f32 {
         let Some(meter) = self.bindings.get(device_id).and_then(|b| b.meter.as_ref()) else { return 0.0 };
         unsafe { meter.GetPeakValue() }.unwrap_or(0.0)

@@ -2,6 +2,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod outputs;
 pub mod popup;
+pub mod relay;
 pub mod system;
 
 use crate::engine::Input;
