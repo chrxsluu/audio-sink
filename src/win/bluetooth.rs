@@ -109,6 +109,7 @@ fn watch_devices(emit: Emit) -> Option<DeviceWatcher> {
     let watcher = DeviceInformation::CreateWatcherAqsFilter(&selector).ok()?;
     let added = emit.clone();
     let renamed = emit.clone();
+    let names = std::sync::Mutex::new(std::collections::HashMap::<String, String>::new());
     watcher
         .Added(&TypedEventHandler::new(move |_, info: windows::core::Ref<DeviceInformation>| {
             if let Some(info) = info.as_ref() {
@@ -123,7 +124,10 @@ fn watch_devices(emit: Emit) -> Option<DeviceWatcher> {
                 && let Ok(value) = update.Properties()?.Lookup(&HSTRING::from("System.ItemNameDisplay"))
                 && let Ok(name) = value.cast::<windows::Foundation::IPropertyValue>().and_then(|v| v.GetString())
             {
-                renamed(Input::DeviceRenamed { id: update.Id()?.to_string_lossy(), name: name.to_string_lossy() });
+                let (id, name) = (update.Id()?.to_string_lossy(), name.to_string_lossy());
+                if names.lock().unwrap().insert(id.clone(), name.clone()).as_ref() != Some(&name) {
+                    renamed(Input::DeviceRenamed { id, name });
+                }
             }
             Ok(())
         }))

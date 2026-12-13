@@ -1,6 +1,6 @@
 use crate::audio_id::{endpoint_guid, playing_muted};
 use crate::recovery::Sample;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
     AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionControl2, IAudioSessionManager2, IConnector,
@@ -15,13 +15,13 @@ const CAPTURE_PREFIX: &str = "{0.0.1.00000000}.";
 struct Binding {
     capture_id: String,
     guid: String,
-    sessions: usize,
+    sessions: HashSet<String>,
+    new_session: bool,
     meter: Option<IAudioMeterInformation>,
 }
 
 pub struct Audio {
     bindings: HashMap<String, Binding>,
-    new_session: bool,
 }
 
 impl Audio {
@@ -29,7 +29,7 @@ impl Audio {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        Audio { bindings: HashMap::new(), new_session: false }
+        Audio { bindings: HashMap::new() }
     }
 
     pub fn sample(&mut self, device_id: &str) -> Sample {
@@ -57,9 +57,10 @@ impl Audio {
         if let Some(m) = &meter {
             sample.peak = unsafe { m.GetPeakValue() }.unwrap_or(0.0);
         }
-        let states: Vec<(bool, bool)> = loopback_sessions(&enumerator, &binding.guid)
+        let found = loopback_sessions(&enumerator, &binding.guid);
+        let states: Vec<(bool, bool)> = found
             .iter()
-            .filter_map(|(control, volume)| {
+            .filter_map(|(control, volume, _)| {
                 let active = unsafe { control.GetState() }.ok()? == AudioSessionStateActive;
                 Some((active, unsafe { volume.GetMute() }.ok()?.as_bool()))
             })
@@ -68,15 +69,16 @@ impl Audio {
             sample.session_found = true;
             sample.session_muted = muted;
         }
+        let ids: HashSet<String> = found.into_iter().map(|(_, _, id)| id).collect();
         let binding = self.bindings.get_mut(device_id).unwrap();
-        self.new_session |= states.len() > binding.sessions;
-        binding.sessions = states.len();
+        binding.new_session |= !ids.is_subset(&binding.sessions);
+        binding.sessions = ids;
         self.bindings.get_mut(device_id).unwrap().meter = meter;
         sample
     }
 
-    pub fn take_new_session(&mut self) -> bool {
-        std::mem::take(&mut self.new_session)
+    pub fn take_new_session(&mut self, device_id: &str) -> bool {
+        self.bindings.get_mut(device_id).is_some_and(|b| std::mem::take(&mut b.new_session))
     }
 
     pub fn capture_id(&self, device_id: &str) -> Option<String> {
@@ -102,7 +104,7 @@ impl Audio {
 
     fn with_session(&self, device_id: &str, f: impl Fn(&ISimpleAudioVolume) -> bool) -> bool {
         let (Some(binding), Some(enumerator)) = (self.bindings.get(device_id), enumerator()) else { return false };
-        loopback_sessions(&enumerator, &binding.guid).iter().fold(false, |any, (_, volume)| f(volume) | any)
+        loopback_sessions(&enumerator, &binding.guid).iter().fold(false, |any, (_, volume, _)| f(volume) | any)
     }
 }
 
@@ -165,14 +167,14 @@ fn sessions(render: &IMMDevice) -> Vec<(IAudioSessionControl, String)> {
         .collect()
 }
 
-fn loopback_sessions(enumerator: &IMMDeviceEnumerator, guid: &str) -> Vec<(IAudioSessionControl, ISimpleAudioVolume)> {
+fn loopback_sessions(enumerator: &IMMDeviceEnumerator, guid: &str) -> Vec<(IAudioSessionControl, ISimpleAudioVolume, String)> {
     render_endpoints(enumerator)
         .iter()
         .flat_map(sessions)
         .filter(|(_, id)| endpoint_guid(id).is_some_and(|g| g.eq_ignore_ascii_case(guid)))
-        .filter_map(|(control, _)| {
+        .filter_map(|(control, id)| {
             let volume = control.cast().ok()?;
-            Some((control, volume))
+            Some((control, volume, id))
         })
         .collect()
 }
@@ -186,7 +188,7 @@ fn discover(enumerator: &IMMDeviceEnumerator, device: &str) -> Option<Binding> {
             let capture_id = format!("{CAPTURE_PREFIX}{guid}");
             let Ok(capture) = (unsafe { enumerator.GetDevice(&HSTRING::from(capture_id.as_str())) }) else { continue };
             if is_endpoint_of_device(&capture, device) {
-                return Some(Binding { capture_id, guid: guid.to_string(), sessions: 0, meter: None });
+                return Some(Binding { capture_id, guid: guid.to_string(), sessions: HashSet::new(), new_session: false, meter: None });
             }
         }
     }

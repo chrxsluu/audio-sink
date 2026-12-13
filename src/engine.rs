@@ -103,7 +103,7 @@ impl Engine {
     pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
         let mut fx = Vec::new();
         match input {
-            Input::Startup => self.start(&mut fx),
+            Input::Startup => self.startup_attempt = self.start(&mut fx),
             Input::DeviceAdded { id, name } => {
                 let entry = self.settings.devices.entry(id.clone()).or_default();
                 if entry.name != name {
@@ -113,8 +113,8 @@ impl Engine {
                 self.present.insert(id.clone(), name);
                 if self.startup_open.as_deref() == Some(id.as_str()) && self.playing.is_none() && !self.blocked(&id) {
                     self.startup_open = None;
-                    self.startup_attempt = Some(id.clone());
                     self.open(&id, &mut fx);
+                    self.startup_attempt = Some(id.clone());
                 } else {
                     self.listen_all(&mut fx);
                 }
@@ -256,6 +256,10 @@ impl Engine {
             }
             Input::Radio { on: true } => {}
             Input::Suspend => {
+                if std::mem::take(&mut self.save_pending) {
+                    self.last_save = Some(now);
+                    fx.push(Effect::Save);
+                }
                 self.resume_target = self.playing.take();
                 self.switch_from = None;
                 self.retry = None;
@@ -279,7 +283,7 @@ impl Engine {
                 {
                     r.due = None;
                     let id = r.id.clone();
-                    if self.playing.is_none() && self.radio_on && !self.blocked(&id) {
+                    if self.playing.is_none() && !self.blocked(&id) {
                         self.open(&id, &mut fx);
                     }
                 }
@@ -326,17 +330,17 @@ impl Engine {
         matches!(&self.activity, Activity::Switching { to } if to == id)
     }
 
-    fn start(&mut self, fx: &mut Vec<Effect>) {
+    fn start(&mut self, fx: &mut Vec<Effect>) -> Option<String> {
         self.started = true;
         self.activity = Activity::Idle;
         self.listen_all(fx);
-        if let Some(last) = self.settings.last_device.clone().filter(|d| !self.blocked(d)) {
-            if self.present.contains_key(&last) {
-                self.startup_attempt = Some(last.clone());
-                self.open(&last, fx);
-            } else {
-                self.startup_open = Some(last);
-            }
+        let last = self.settings.last_device.clone().filter(|d| !self.blocked(d))?;
+        if self.present.contains_key(&last) {
+            self.open(&last, fx);
+            Some(last)
+        } else {
+            self.startup_open = Some(last);
+            None
         }
     }
 
@@ -358,6 +362,7 @@ impl Engine {
     }
 
     fn open(&mut self, id: &str, fx: &mut Vec<Effect>) {
+        self.startup_attempt = None;
         self.requested_close.remove(id);
         self.conns.insert(id.to_string(), Conn::Opening);
         fx.push(Effect::Open { id: id.to_string() });
@@ -540,6 +545,25 @@ mod tests {
         assert_eq!(t.e.settings().devices["fire"].name, "Living Room TV");
         assert!(t.e.devices().any(|(d, name, _)| d == "fire" && name == "Living Room TV"));
         assert_eq!(t.e.playing(), Some("fire"));
+    }
+
+    #[test]
+    fn bluetooth_coming_back_retries_the_last_device_on_schedule() {
+        let mut t = T::with(settings_with(|s| s.last_device = Some(id("fire"))));
+        t.go(Input::Startup);
+        t.go(Input::Radio { on: false });
+        assert!(t.go(Input::Radio { on: true }).contains(&open("fire")));
+        t.go(Input::OpenFailed { id: id("fire") });
+        assert_eq!(*t.e.activity(), Activity::Reconnecting { attempt: 1 });
+    }
+
+    #[test]
+    fn suspending_writes_a_pending_volume_save() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::SetVolume { id: id("fire"), volume: 40 });
+        t.go(Input::SetVolume { id: id("fire"), volume: 41 });
+        assert!(t.go(Input::Suspend).contains(&Effect::Save));
     }
 
     #[test]

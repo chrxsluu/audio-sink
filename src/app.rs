@@ -341,11 +341,12 @@ impl Worker {
                 return false;
             }
             UiCommand::Quit => {
-                for effect in self.engine.step(Input::Suspend, Instant::now()) {
-                    self.apply(&effect);
-                }
+                let effects = self.engine.step(Input::Suspend, Instant::now());
                 self.reconcile();
                 self.follow_playing();
+                for effect in effects {
+                    self.apply(&effect);
+                }
                 if let Err(e) = settings::save(&self.path, self.engine.settings()) {
                     system::log(&format!("save failed: {e}"));
                 }
@@ -376,7 +377,7 @@ impl Worker {
         let Some(id) = self.tracker.id().map(str::to_string) else { return crate::recovery::SAMPLE_INTERVAL };
         self.refresh_outputs();
         self.sample = self.audio.sample(&id);
-        if self.audio.take_new_session() {
+        if self.audio.take_new_session(&id) {
             self.volume_applied = false;
         }
         let relaying = self.relaying(&id);
