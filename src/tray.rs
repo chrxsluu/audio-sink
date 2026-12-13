@@ -5,19 +5,18 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4,
-    NOTIFYICONDATAW, Shell_NotifyIconW,
+    NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetMessageW, GetSystemMetrics, HICON, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
     SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONDOWN, WNDCLASSW, WS_OVERLAPPED,
+    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TrayEvent {
-    Press,
     Click(i32, i32),
     Open(i32, i32),
     Settings(i32, i32),
@@ -35,6 +34,16 @@ static HANDLER: OnceLock<Handler> = OnceLock::new();
 static SHARED: OnceLock<Arc<Mutex<(TrayState, String)>>> = OnceLock::new();
 static ICONS: OnceLock<[isize; 4]> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
+static TRAY_HWND: OnceLock<isize> = OnceLock::new();
+
+pub fn cursor_on_icon() -> bool {
+    let Some(&raw) = TRAY_HWND.get() else { return false };
+    let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: hwnd(raw), uID: 1, ..Default::default() };
+    let Ok(r) = (unsafe { Shell_NotifyIconGetRect(&id) }) else { return false };
+    let mut p = windows::Win32::Foundation::POINT::default();
+    let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut p) };
+    p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
+}
 
 #[derive(Clone)]
 pub struct TrayHandle {
@@ -126,9 +135,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             let event = (lparam.0 & 0xffff) as u32;
             let fire = |e| HANDLER.get().map(|f| f(e));
             match event {
-                WM_LBUTTONDOWN => {
-                    fire(TrayEvent::Press);
-                }
                 NIN_SELECT | NIN_KEYSELECT => {
                     fire(TrayEvent::Click(x, y));
                 }
@@ -229,6 +235,7 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle
         let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("audio-sink-tray"), w!("audio-sink"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, Some(instance.into()), None)
             .unwrap_or_default();
         add(h);
+        let _ = TRAY_HWND.set(h.0 as isize);
         let _ = tx.send(h.0 as isize);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

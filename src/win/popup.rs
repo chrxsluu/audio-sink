@@ -11,6 +11,15 @@ const GAP: i32 = 8;
 
 static LAST_REQUEST: AtomicI32 = AtomicI32::new(0);
 static WANTED: AtomicBool = AtomicBool::new(false);
+static CLOSED_BY_ICON: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+pub fn note_closed_by_icon() {
+    *CLOSED_BY_ICON.lock().unwrap() = Some(std::time::Instant::now());
+}
+
+pub fn closed_by_icon_click() -> bool {
+    CLOSED_BY_ICON.lock().unwrap().take().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2))
+}
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut _)

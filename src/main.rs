@@ -86,6 +86,9 @@ mod windows_main {
             match ui.ctx().input(|i| i.viewport().focused) {
                 Some(true) => self.focused_once = true,
                 Some(false) if self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_millis(100) => {
+                    if tray::cursor_on_icon() {
+                        popup::note_closed_by_icon();
+                    }
                     hide = true
                 }
                 _ if self.visible && !self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_secs(5) => {
@@ -141,7 +144,7 @@ mod windows_main {
                 let ctx = cc.egui_ctx.clone();
                 let tray_tx = Mutex::new(tx.clone());
                 let tray_show = Mutex::new(show_tx.clone());
-                let open_at_press = std::sync::atomic::AtomicBool::new(false);
+
                 let tray = tray::spawn(move |event| {
                     let show = |kind, anchor| {
                         popup::show_at(hwnd, anchor);
@@ -149,9 +152,8 @@ mod windows_main {
                         ctx.request_repaint();
                     };
                     match event {
-                        TrayEvent::Press => open_at_press.store(popup::is_visible(hwnd), std::sync::atomic::Ordering::Relaxed),
                         TrayEvent::Click(x, y) => {
-                            if !open_at_press.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                            if !popup::closed_by_icon_click() {
                                 show(Show::Main, Some((x, y)));
                             }
                         }
