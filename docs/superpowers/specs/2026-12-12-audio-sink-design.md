@@ -1,6 +1,6 @@
 # audio-sink design
 
-2026-12-12 · draft, awaiting approval · builder check and Intent design-time review folded in
+2026-12-12 · approved · builder check and Intent design-time review folded in
 
 ## Why
 
