@@ -7,6 +7,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 ## [Unreleased]
 
 - chore: Dependabot checks the Rust crates and GitHub Actions weekly, and every pull request is built and tested on Windows.
+- deps: actions/checkout 4 → 7 in the build workflows.
 
 ## [1.1.1] - 2026-12-13
 
