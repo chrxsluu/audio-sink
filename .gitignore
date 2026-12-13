@@ -2,3 +2,4 @@
 .impeccable/mocks/
 .impeccable/hook.cache.json
 /target
+.claude/worktrees/
