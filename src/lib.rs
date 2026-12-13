@@ -7,3 +7,7 @@ pub mod ui;
 pub mod view;
 #[cfg(windows)]
 pub mod win;
+#[cfg(windows)]
+pub mod app;
+#[cfg(windows)]
+pub mod tray;

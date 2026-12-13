@@ -1,15 +1,136 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod windows_main {
+    use audio_sink::app::{self, Msg, Snapshot};
+    use audio_sink::settings;
+    use audio_sink::tray::{self, TrayEvent};
+    use audio_sink::ui::{Popup, UiCommand, theme};
+    use audio_sink::win::{popup, system};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::{Arc, Mutex};
+
+    const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+    enum Show {
+        Main,
+        Settings,
+    }
+
+    struct App {
+        popup: Popup,
+        snapshot: Arc<Mutex<Snapshot>>,
+        tx: Sender<Msg>,
+        shows: Receiver<Show>,
+        hwnd: isize,
+        focused_once: bool,
+    }
+
+    impl eframe::App for App {
+        fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+            while let Ok(show) = self.shows.try_recv() {
+                self.focused_once = false;
+                self.popup.animate = popup::animations_enabled();
+                match show {
+                    Show::Main => self.popup.reset(),
+                    Show::Settings => self.popup.open_settings(),
+                }
+            }
+            let snapshot = self.snapshot.lock().unwrap().clone();
+            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, VERSION));
+            let mut hide = false;
+            for cmd in response.inner {
+                match cmd {
+                    UiCommand::Close => hide = true,
+                    other => {
+                        hide |= matches!(other, UiCommand::OpenBluetoothSettings | UiCommand::OpenLogFolder);
+                        let _ = self.tx.send(Msg::Ui(other));
+                    }
+                }
+            }
+            let ppp = ui.ctx().pixels_per_point();
+            popup::fit(self.hwnd, (response.response.rect.height() * ppp).ceil() as i32);
+            match ui.ctx().input(|i| i.viewport().focused) {
+                Some(true) => self.focused_once = true,
+                Some(false) if self.focused_once => hide = true,
+                _ => {}
+            }
+            if hide {
+                self.focused_once = false;
+                popup::hide(self.hwnd);
+            }
+        }
+
+        fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+            [0.0, 0.0, 0.0, 1.0]
+        }
+    }
+
+    pub fn main() -> eframe::Result {
+        let Some(instance) = system::single_instance() else { return Ok(()) };
+        let settings = settings::load(&settings::data_dir().join("settings.json"));
+        let _ = system::set_run_at_startup(settings.start_with_windows);
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title("audio-sink")
+                .with_inner_size([theme::WIDTH, 420.0])
+                .with_decorations(false)
+                .with_resizable(false)
+                .with_always_on_top()
+                .with_taskbar(false)
+                .with_visible(false),
+            ..Default::default()
+        };
+        eframe::run_native(
+            "audio-sink",
+            options,
+            Box::new(move |cc| {
+                theme::apply(&cc.egui_ctx);
+                let hwnd = match cc.window_handle().map(|h| h.as_raw()) {
+                    Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+                    _ => 0,
+                };
+                let (tx, rx) = channel();
+                let (show_tx, shows) = channel();
+                let snapshot = Arc::new(Mutex::new(Snapshot::new(settings.clone())));
+                let ctx = cc.egui_ctx.clone();
+                let tray_tx = Mutex::new(tx.clone());
+                let tray_show = Mutex::new(show_tx.clone());
+                let tray = tray::spawn(move |event| {
+                    let show = |kind, anchor| {
+                        let _ = tray_show.lock().unwrap().send(kind);
+                        popup::show_at(hwnd, anchor);
+                        ctx.request_repaint();
+                    };
+                    match event {
+                        TrayEvent::Click(x, y) => show(Show::Main, Some((x, y))),
+                        TrayEvent::Open => show(Show::Main, None),
+                        TrayEvent::Settings => show(Show::Settings, None),
+                        TrayEvent::Quit => {
+                            let _ = tray_tx.lock().unwrap().send(Msg::Ui(UiCommand::Quit));
+                        }
+                    }
+                });
+                system::watch_power(app::emitter(tx.clone()));
+                let ctx = cc.egui_ctx.clone();
+                let signal = Mutex::new(show_tx);
+                instance.wait_show(move || {
+                    let _ = signal.lock().unwrap().send(Show::Main);
+                    popup::show_at(hwnd, None);
+                    ctx.request_repaint();
+                });
+                std::mem::forget(instance);
+                app::spawn_engine(rx, tx.clone(), settings, snapshot.clone(), tray, cc.egui_ctx.clone());
+                Ok(Box::new(App { popup: Popup::default(), snapshot, tx, shows, hwnd, focused_once: false }))
+            }),
+        )
+    }
+}
+
+#[cfg(windows)]
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("audio-sink")
-            .with_inner_size([340.0, 200.0])
-            .with_decorations(false),
-        ..Default::default()
-    };
-    eframe::run_ui_native("audio-sink", options, |_ui, _frame| {})
+    windows_main::main()
 }
 
 #[cfg(not(windows))]

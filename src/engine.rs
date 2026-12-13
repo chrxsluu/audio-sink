@@ -221,11 +221,12 @@ impl Engine {
                 self.activity = Activity::Idle;
                 self.ignore_closes();
             }
-            Input::Radio { on: true } => {
+            Input::Radio { on: true } if !self.radio_on => {
                 self.radio_on = true;
                 self.requested_close.clear();
                 self.start(&mut fx);
             }
+            Input::Radio { on: true } => {}
             Input::Suspend => {
                 self.resume_target = self.playing.take();
                 self.switch_from = None;
@@ -603,6 +604,13 @@ mod tests {
         assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
         let fx = t.go(Input::Radio { on: true });
         assert!(fx.contains(&open("fire")) && fx.contains(&listen("phone")), "{fx:?}");
+    }
+
+    #[test]
+    fn radio_on_while_already_on_does_nothing() {
+        let mut t = T::with(settings_with(|s| s.last_device = Some(id("fire"))));
+        assert!(t.go(Input::Startup).contains(&open("fire")));
+        assert_eq!(t.go(Input::Radio { on: true }), vec![]);
     }
 
     #[test]
