@@ -27,6 +27,7 @@ mod windows_main {
         focused_once: bool,
         visible: bool,
         shown_at: std::time::Instant,
+        started: std::time::Instant,
         frames: u32,
         resizes: u32,
         window_start: std::time::Instant,
@@ -84,7 +85,9 @@ mod windows_main {
             self.count_frame(resized);
             match ui.ctx().input(|i| i.viewport().focused) {
                 Some(true) => self.focused_once = true,
-                Some(false) if self.focused_once => hide = true,
+                Some(false) if self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_millis(100) => {
+                    hide = true
+                }
                 _ if self.visible && !self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_secs(5) => {
                     hide = true
                 }
@@ -92,6 +95,9 @@ mod windows_main {
             }
             if hide || popup::shown_unasked(self.hwnd) || (self.visible && !popup::is_visible(self.hwnd)) {
                 self.hide();
+            }
+            if !self.visible && self.started.elapsed() < std::time::Duration::from_secs(3) {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
             }
             if self.visible {
                 // With G-Sync/FreeSync for windowed apps, the focused window's frame rate sets the monitor's refresh
@@ -175,6 +181,7 @@ mod windows_main {
                     focused_once: false,
                     visible: false,
                     shown_at: std::time::Instant::now(),
+                    started: std::time::Instant::now(),
                     frames: 0,
                     resizes: 0,
                     window_start: std::time::Instant::now(),

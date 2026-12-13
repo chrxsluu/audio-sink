@@ -15,9 +15,9 @@ pub fn corner_anchor(area: &Area) -> (i32, i32) {
 
 pub fn popup_origin(anchor: (i32, i32), size: (i32, i32), area: &Area, gap: i32) -> (i32, i32) {
     let (w, h) = size;
-    let x = (anchor.0 - w / 2).clamp(area.left + gap, (area.right - w - gap).max(area.left));
+    let x = (anchor.0 - w / 2).clamp(area.left + gap, (area.right - w - gap).max(area.left + gap));
     let y = if anchor.1 > (area.top + area.bottom) / 2 { anchor.1 - h - gap } else { anchor.1 + gap };
-    (x, y.clamp(area.top + gap, (area.bottom - h - gap).max(area.top)))
+    (x, y.clamp(area.top + gap, (area.bottom - h - gap).max(area.top + gap)))
 }
 
 #[cfg(test)]
@@ -42,6 +42,12 @@ mod tests {
     fn popup_below_a_top_tray() {
         let (_, y) = popup_origin((1700, 10), (340, 420), &AREA, 8);
         assert_eq!(y, 18);
+    }
+
+    #[test]
+    fn popup_larger_than_the_work_area_pins_to_its_corner() {
+        let small = Area { left: -1280, top: 0, right: 0, bottom: 300 };
+        assert_eq!(popup_origin((-10, 290), (1400, 420), &small, 8), (-1280 + 8, 8));
     }
 
     #[test]
