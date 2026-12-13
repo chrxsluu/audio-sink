@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+const BIND_INTERVAL: Duration = Duration::from_millis(100);
 const METER_INTERVAL: Duration = Duration::from_millis(50);
 const HISTORY: usize = crate::dither::HISTORY_COLUMNS;
 
@@ -49,6 +50,7 @@ struct Worker {
     outputs: Vec<OutputDevice>,
     default_output: String,
     stale_mute_cleared: bool,
+    relay_failed: Option<(String, String)>,
     manual: bool,
     path: std::path::PathBuf,
     snapshot: Arc<Mutex<Snapshot>>,
@@ -88,6 +90,7 @@ pub fn spawn_engine(
             outputs: Vec::new(),
             default_output: String::new(),
             stale_mute_cleared: false,
+            relay_failed: None,
             manual: false,
             path: settings::data_dir().join("settings.json"),
             snapshot,
@@ -97,10 +100,15 @@ pub fn spawn_engine(
         w.input(Input::Startup);
         let mut next_sample = Instant::now();
         let mut next_meter = Instant::now();
+        let mut next_bind = Instant::now();
         let (mut wakes, mut window) = (0u32, Instant::now());
         loop {
             let metering = w.visible && w.engine.playing().is_some();
-            let due = if metering { next_sample.min(next_meter) } else { next_sample };
+            let awaiting = w.awaiting_relay();
+            let mut due = if metering { next_sample.min(next_meter) } else { next_sample };
+            if awaiting {
+                due = due.min(next_bind);
+            }
             let wait = due.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
             match rx.recv_timeout(wait) {
                 Ok(Msg::Input(i)) => w.input(i),
@@ -117,9 +125,15 @@ pub fn spawn_engine(
                 w.input(Input::Tick);
                 next_sample = Instant::now() + w.sample();
                 next_meter = now + METER_INTERVAL;
-            } else if metering && now >= next_meter {
-                w.meter();
-                next_meter = now + METER_INTERVAL;
+            } else {
+                if metering && now >= next_meter {
+                    w.meter();
+                    next_meter = now + METER_INTERVAL;
+                }
+                if awaiting && now >= next_bind {
+                    w.bind_relay();
+                    next_bind = now + BIND_INTERVAL;
+                }
             }
             w.publish();
             wakes += 1;
@@ -150,27 +164,62 @@ impl Worker {
     }
 
     fn refresh_outputs(&mut self) {
-        (self.outputs, self.default_output) = crate::win::outputs::list();
+        let (outputs, default_output) = crate::win::outputs::list();
+        if outputs != self.outputs {
+            self.relay_failed = None;
+        }
+        (self.outputs, self.default_output) = (outputs, default_output);
     }
 
     fn relaying(&self, id: &str) -> bool {
         self.relay.as_ref().is_some_and(|(d, _)| d == id)
     }
 
+    fn wanted_relay(&self) -> Option<(String, String)> {
+        let id = self.engine.playing()?;
+        let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
+        view::effective_output(saved, &self.outputs).map(|render| (id.to_string(), render))
+    }
+
+    fn wants_relay(&self, id: &str) -> bool {
+        self.wanted_relay().is_some_and(|w| w.0 == id && self.relay_failed.as_ref() != Some(&w))
+    }
+
+    fn awaiting_relay(&self) -> bool {
+        self.relay.is_none()
+            && self.engine.playing().is_some_and(|id| self.wants_relay(id))
+            && self.tracker.recovery().is_none_or(|r| r.phase() != Phase::KickMuted)
+    }
+
+    fn bind_relay(&mut self) {
+        if let Some(id) = self.tracker.id().map(str::to_string)
+            && self.audio.capture_id(&id).is_none()
+        {
+            let _ = self.audio.sample(&id);
+        }
+        self.reconcile();
+    }
+
     fn reconcile(&mut self) {
-        let playing = self.engine.playing().map(str::to_string);
-        let desired = playing.as_ref().and_then(|id| {
-            let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
-            view::effective_output(saved, &self.outputs).map(|render| (id.clone(), render))
-        });
+        let wanted = self.wanted_relay();
+        if self.relay_failed.is_some() && self.relay_failed != wanted {
+            self.relay_failed = None;
+        }
         let current = self.relay.as_ref().map(|(d, r)| (d.clone(), r.render_id().to_string()));
-        let stalled = self.relay.as_ref().is_some_and(|(_, r)| r.stalled());
+        if self.relay.as_ref().is_some_and(|(_, r)| r.failed()) {
+            system::log("relay output stopped responding, using Windows default");
+            self.relay_failed = current.clone();
+        }
+        let streaming = self.sample.is_streaming == Some(true);
+        let broken = self.relay.as_ref().is_some_and(|(_, r)| r.failed() || (r.stalled() && streaming));
+        let desired = wanted.filter(|w| self.relay_failed.as_ref() != Some(w));
         let kicking = self.tracker.recovery().is_some_and(|r| r.phase() == Phase::KickMuted);
-        if desired == current && !stalled {
+        if desired == current && !broken {
             return;
         }
         if let Some((device, _)) = self.relay.take() {
             system::log(&format!("relay stopped for {device}"));
+            self.volume_applied = false;
             if desired.as_ref().is_none_or(|(d, _)| *d != device) {
                 self.audio.set_mute(&device, false);
             }
@@ -181,15 +230,16 @@ impl Worker {
         if let Some((device, render)) = desired {
             let volume = self.engine.settings().devices.get(&device).map_or(100, |d| d.volume);
             let Some(capture) = self.audio.capture_id(&device) else { return };
+            self.audio.set_mute(&device, true);
             match Relay::start(&capture, &render, volume) {
                 Ok(relay) => {
-                    self.audio.set_mute(&device, true);
-                    system::log(&format!("relay started for {device} -> {render}"));
+                    system::log(&format!("relay started for {device} -> {render}: {}", relay.info()));
                     self.relay = Some((device, relay));
                 }
                 Err(e) => {
-                    system::log(&format!("relay failed for {device}: {e}"));
+                    system::log(&format!("relay failed for {device}, using Windows default: {e}"));
                     self.audio.set_mute(&device, false);
+                    self.relay_failed = Some((device, render));
                 }
             }
         }
@@ -212,7 +262,10 @@ impl Worker {
         system::log(&format!("out {effect:?}"));
         match effect {
             Effect::Listen { .. } | Effect::Open { .. } | Effect::Close { .. } => self.bluetooth.apply(effect),
-            Effect::ApplyOutput { .. } => self.refresh_outputs(),
+            Effect::ApplyOutput { .. } => {
+                self.relay_failed = None;
+                self.refresh_outputs();
+            }
             Effect::ApplyVolume { id, volume } => {
                 if self.relaying(id) {
                     if let Some((_, r)) = &self.relay {
@@ -295,6 +348,9 @@ impl Worker {
         self.sample = self.audio.sample(&id);
         let relaying = self.relaying(&id);
         if relaying {
+            if self.sample.session_found && !self.sample.session_muted {
+                self.audio.set_mute(&id, true);
+            }
             self.sample.session_muted = false;
         } else if !self.stale_mute_cleared && self.sample.session_found {
             self.stale_mute_cleared = true;
@@ -330,11 +386,6 @@ impl Worker {
             system::log(&format!("audio {:?} {:?}", decision.event, self.sample));
         }
         decision.next_wake
-    }
-
-    fn wants_relay(&self, id: &str) -> bool {
-        let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
-        view::effective_output(saved, &self.outputs).is_some()
     }
 
     fn meter(&mut self) {

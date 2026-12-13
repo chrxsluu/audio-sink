@@ -21,9 +21,17 @@ pub struct OutputDevice {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct OutputRow {
+    pub choice: Option<OutputChoice>,
+    pub label: String,
+    pub selected: bool,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct OutputView {
     pub label: String,
-    pub choices: Vec<(Option<OutputChoice>, String)>,
+    pub choices: Vec<OutputRow>,
 }
 
 pub fn effective_output(saved: Option<&OutputChoice>, outputs: &[OutputDevice]) -> Option<String> {
@@ -31,16 +39,23 @@ pub fn effective_output(saved: Option<&OutputChoice>, outputs: &[OutputDevice]) 
 }
 
 pub fn output_view(saved: Option<&OutputChoice>, outputs: &[OutputDevice], default_name: &str) -> OutputView {
-    let default_label = format!("Windows default ({default_name})");
-    let label = match saved {
-        None => default_label.clone(),
-        Some(c) => match outputs.iter().find(|o| o.id == c.id) {
-            Some(o) => o.name.clone(),
-            None => format!("{} (not available)", c.name),
-        },
+    let default_label = format!("{default_name} · Windows default");
+    let present = saved.and_then(|c| outputs.iter().find(|o| o.id == c.id));
+    let label = match (saved, present) {
+        (None, _) => default_label.clone(),
+        (Some(_), Some(o)) => o.name.clone(),
+        (Some(c), None) => format!("{} unplugged · using {default_name}", c.name),
     };
-    let mut choices = vec![(None, default_label)];
-    choices.extend(outputs.iter().map(|o| (Some(OutputChoice { id: o.id.clone(), name: o.name.clone() }), o.name.clone())));
+    let mut choices = vec![OutputRow { choice: None, label: default_label, selected: saved.is_none(), available: true }];
+    choices.extend(outputs.iter().map(|o| OutputRow {
+        choice: Some(OutputChoice { id: o.id.clone(), name: o.name.clone() }),
+        label: o.name.clone(),
+        selected: saved.is_some_and(|c| c.id == o.id),
+        available: true,
+    }));
+    if let (Some(c), None) = (saved, present) {
+        choices.push(OutputRow { choice: Some(c.clone()), label: format!("{} (unplugged)", c.name), selected: true, available: false });
+    }
     OutputView { label, choices }
 }
 
@@ -339,16 +354,38 @@ mod tests {
 
     #[test]
     fn output_labels_match_spec() {
-        assert_eq!(output_view(None, &outputs(), "Speakers").label, "Windows default (Speakers)");
+        assert_eq!(output_view(None, &outputs(), "Speakers").label, "Speakers · Windows default");
         assert_eq!(output_view(Some(&hp_choice()), &outputs(), "Speakers").label, "Headphones");
-        assert_eq!(output_view(Some(&hp_choice()), &outputs()[..1], "Speakers").label, "Headphones (not available)");
+        assert_eq!(output_view(Some(&hp_choice()), &outputs()[..1], "Speakers").label, "Headphones unplugged · using Speakers");
+    }
+
+    fn rows(v: &OutputView) -> Vec<(Option<&str>, &str, bool, bool)> {
+        v.choices.iter().map(|r| (r.choice.as_ref().map(|c| c.id.as_str()), r.label.as_str(), r.selected, r.available)).collect()
     }
 
     #[test]
     fn output_choices_start_with_windows_default() {
         let v = output_view(None, &outputs(), "Speakers");
-        let labels: Vec<_> = v.choices.iter().map(|(c, l)| (c.as_ref().map(|c| c.id.as_str()), l.as_str())).collect();
-        assert_eq!(labels, vec![(None, "Windows default (Speakers)"), (Some("spk"), "Speakers"), (Some("hp"), "Headphones")]);
+        assert_eq!(
+            rows(&v),
+            vec![(None, "Speakers · Windows default", true, true), (Some("spk"), "Speakers", false, true), (Some("hp"), "Headphones", false, true)]
+        );
+    }
+
+    #[test]
+    fn selection_is_by_device_not_by_name() {
+        let twins = vec![OutputDevice { id: "a".into(), name: "Speakers".into() }, OutputDevice { id: "b".into(), name: "Speakers".into() }];
+        let pick = OutputChoice { id: "b".into(), name: "Speakers".into() };
+        let v = output_view(Some(&pick), &twins, "Speakers");
+        assert_eq!(v.choices.iter().filter(|r| r.selected).count(), 1);
+        assert!(v.choices[2].selected);
+    }
+
+    #[test]
+    fn unplugged_choice_stays_listed_and_selected() {
+        let v = output_view(Some(&hp_choice()), &outputs()[..1], "Speakers");
+        assert_eq!(rows(&v).last().copied(), Some((Some("hp"), "Headphones (unplugged)", true, false)));
+        assert!(!v.choices[0].selected);
     }
 
     #[test]

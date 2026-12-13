@@ -164,7 +164,7 @@ A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber
 - Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.
 - Switching output while playing takes effect immediately.
 
-**UI:** under the volume slider, a row `Output  [Speakers ▾]`. The list shows `Windows default (<current default name>)` then every active playback device by its Windows name, refreshed each time the popup opens. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.
+**UI:** under the volume slider, a row `Output  [Speakers ▾]`. The list shows `<current default name> · Windows default` then every active playback device by its Windows name, refreshed each time the popup opens. A saved device that is unplugged stays in the list as `<name> (unplugged)`, selected but not clickable, and the closed field reads `<name> unplugged · using <default name>`. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.
 
 **Also in v0.2:** the app version comes from the release tag (the release workflow fails if `Cargo.toml` and the tag disagree), and the Settings footer becomes `v0.2.0 · Credits`, where Credits reveals the attribution line.
 

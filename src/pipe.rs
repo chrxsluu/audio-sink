@@ -7,6 +7,10 @@ const MAX_NUDGE: f64 = 0.005;
 const KP: f64 = 0.01;
 const KI: f64 = 0.00001;
 
+pub fn target_frames(capture_frames: usize, render_frames: usize) -> usize {
+    (capture_frames / 2 + render_frames * 3 / 2).max(2 * render_frames)
+}
+
 pub struct Pipe {
     in_channels: usize,
     out_channels: usize,
@@ -206,6 +210,32 @@ mod tests {
         let mean = levels.iter().sum::<f64>() / levels.len() as f64;
         assert!((mean - target as f64).abs() < target as f64 / 2.0, "{mean}");
         assert!(levels.iter().all(|q| *q < 2.0 * target as f64), "queue grew");
+    }
+
+    #[test]
+    fn bursty_capture_does_not_underrun() {
+        let target = target_frames(480, 128);
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
+        let (mut fed, mut k, mut t_out, mut seed) = (0usize, 0u32, 0f64, 1u32);
+        let mut underruns = 0;
+        for step in 0..(10 * 48_000 / 128) {
+            t_out += 128.0 / 48_000.0;
+            loop {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let late = f64::from(seed >> 16 & 0x3ff) / 1023.0 * 0.001;
+                if f64::from(k) * 0.01 + late > t_out {
+                    break;
+                }
+                p.push(&tone(48_000, 2, 480, fed, 440.0));
+                fed += 480;
+                k += 1;
+            }
+            if step > 48_000 / 128 && p.queued_frames() < 128 {
+                underruns += 1;
+            }
+            p.pull(&mut [0.0; 256]);
+        }
+        assert_eq!(underruns, 0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::pipe::Pipe;
+use crate::pipe::{Pipe, target_frames};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc;
@@ -10,7 +10,7 @@ use windows::Win32::Media::Audio::{
     IAudioClient, IAudioClient3, IAudioRenderClient, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
     WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::Win32::System::Threading::{
     AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, CreateEventW, SetEvent, WaitForMultipleObjects,
 };
@@ -35,9 +35,45 @@ struct Format {
     sample: Sample,
 }
 
+struct Event(HANDLE);
+
+unsafe impl Send for Event {}
+unsafe impl Sync for Event {}
+
+impl Event {
+    fn new(manual_reset: bool) -> Result<Event> {
+        Ok(Event(unsafe { CreateEventW(None, manual_reset, false, None) }?))
+    }
+}
+
+impl Drop for Event {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+struct MixFormat(*mut WAVEFORMATEX);
+
+impl Drop for MixFormat {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(Some(self.0 as _)) };
+    }
+}
+
+struct ThreadSetup(Option<windows::Win32::Foundation::HANDLE>);
+
+impl Drop for ThreadSetup {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0 {
+            let _ = unsafe { AvRevertMmThreadCharacteristics(handle) };
+        }
+        unsafe { CoUninitialize() };
+    }
+}
+
 struct Stream {
     client: IAudioClient,
-    event: HANDLE,
+    event: Event,
     format: Format,
     period: u32,
 }
@@ -45,28 +81,34 @@ struct Stream {
 struct Shared {
     volume: AtomicU8,
     stalled: AtomicBool,
+    failed: AtomicBool,
     latency: AtomicU32,
 }
 
 pub struct Relay {
     render_id: String,
-    stop: isize,
+    info: String,
+    stop: Arc<Event>,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Relay {
     pub fn start(capture_id: &str, render_id: &str, volume: u8) -> Result<Relay> {
-        let shared = Arc::new(Shared { volume: AtomicU8::new(volume), stalled: AtomicBool::new(false), latency: AtomicU32::new(0) });
-        let stop = unsafe { CreateEventW(None, true, false, None) }?;
+        let shared = Arc::new(Shared {
+            volume: AtomicU8::new(volume),
+            stalled: AtomicBool::new(false),
+            failed: AtomicBool::new(false),
+            latency: AtomicU32::new(0),
+        });
+        let stop = Arc::new(Event::new(true)?);
         let (tx, rx) = mpsc::channel();
-        let (capture_id, render, thread_shared, stop_raw) = (capture_id.to_string(), render_id.to_string(), shared.clone(), stop.0 as isize);
-        let thread = std::thread::spawn(move || run(&capture_id, &render, &thread_shared, HANDLE(stop_raw as _), tx));
+        let (capture_id, render, thread_shared, thread_stop) = (capture_id.to_string(), render_id.to_string(), shared.clone(), stop.clone());
+        let thread = std::thread::spawn(move || run(&capture_id, &render, &thread_shared, &thread_stop, tx));
         match rx.recv() {
-            Ok(Ok(())) => Ok(Relay { render_id: render_id.to_string(), stop: stop.0 as isize, shared, thread: Some(thread) }),
+            Ok(Ok(info)) => Ok(Relay { render_id: render_id.to_string(), info, stop, shared, thread: Some(thread) }),
             Ok(Err(e)) => {
                 let _ = thread.join();
-                let _ = unsafe { CloseHandle(stop) };
                 Err(e)
             }
             Err(_) => Err(windows::core::Error::from_thread()),
@@ -81,8 +123,16 @@ impl Relay {
         &self.render_id
     }
 
+    pub fn info(&self) -> &str {
+        &self.info
+    }
+
     pub fn stalled(&self) -> bool {
         self.shared.stalled.load(Ordering::Relaxed)
+    }
+
+    pub fn failed(&self) -> bool {
+        self.shared.failed.load(Ordering::Relaxed)
     }
 
     pub fn latency_ms(&self) -> f32 {
@@ -92,12 +142,10 @@ impl Relay {
 
 impl Drop for Relay {
     fn drop(&mut self) {
-        let stop = HANDLE(self.stop as _);
-        let _ = unsafe { SetEvent(stop) };
+        let _ = unsafe { SetEvent(self.stop.0) };
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
-        let _ = unsafe { CloseHandle(stop) };
     }
 }
 
@@ -121,45 +169,37 @@ fn format_of(raw: *const WAVEFORMATEX) -> Option<Format> {
 
 fn open(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<Stream> {
     let device = unsafe { enumerator.GetDevice(&HSTRING::from(id)) }?;
-    let event = unsafe { CreateEventW(None, false, false, None) }?;
+    let event = Event::new(false)?;
     let low = unsafe { device.Activate::<IAudioClient3>(CLSCTX_ALL, None) }?;
-    let mix = unsafe { low.GetMixFormat() }?;
-    let format = format_of(mix);
+    let mix = MixFormat(unsafe { low.GetMixFormat() }?);
+    let format = format_of(mix.0).ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "unsupported mix format"))?;
     let (mut default, mut fundamental, mut min, mut max) = (0u32, 0u32, 0u32, 0u32);
-    let low_latency = unsafe { low.GetSharedModeEnginePeriod(mix, &mut default, &mut fundamental, &mut min, &mut max) }
-        .and_then(|_| unsafe { low.InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, min, mix, None) });
-    let client: IAudioClient = if low_latency.is_ok() {
-        low.cast()?
+    let low_latency = unsafe { low.GetSharedModeEnginePeriod(mix.0, &mut default, &mut fundamental, &mut min, &mut max) }
+        .and_then(|_| unsafe { low.InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, min, mix.0, None) });
+    let (client, period): (IAudioClient, u32) = if low_latency.is_ok() {
+        (low.cast()?, min)
     } else {
         let plain = unsafe { device.Activate::<IAudioClient>(CLSCTX_ALL, None) }?;
-        unsafe { plain.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, mix, None) }?;
-        plain
+        unsafe { plain.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 0, 0, mix.0, None) }?;
+        let mut device_period = 0i64;
+        unsafe { plain.GetDevicePeriod(Some(&mut device_period), None) }?;
+        let frames = (device_period as u64 * u64::from(format.rate) / 10_000_000) as u32;
+        (plain, frames)
     };
-    unsafe { CoTaskMemFree(Some(mix as _)) };
-    let format = format.ok_or_else(|| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, "unsupported mix format"))?;
-    unsafe { client.SetEventHandle(event) }?;
-    let period = if low_latency.is_ok() { min } else { unsafe { client.GetBufferSize() }? / 2 };
+    unsafe { client.SetEventHandle(event.0) }?;
     Ok(Stream { client, event, format, period })
 }
 
-fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: HANDLE, ready: mpsc::Sender<Result<()>>) {
+fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
     let mut task = 0u32;
-    let mmcss = unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task) };
-    let setup = (|| -> Result<(Stream, Stream)> {
+    let _setup = ThreadSetup(unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task) }.ok());
+    let started = (|| -> Result<(Stream, Stream, IAudioCaptureClient, IAudioRenderClient, ISimpleAudioVolume)> {
         let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?;
-        Ok((open(&enumerator, capture_id)?, open(&enumerator, render_id)?))
-    })();
-    let (capture, render) = match setup {
-        Ok(streams) => streams,
-        Err(e) => {
-            let _ = ready.send(Err(e));
-            return;
-        }
-    };
-    let started = (|| -> Result<(IAudioCaptureClient, IAudioRenderClient, ISimpleAudioVolume)> {
+        let capture = open(&enumerator, capture_id)?;
+        let render = open(&enumerator, render_id)?;
         let cap: IAudioCaptureClient = unsafe { capture.client.GetService() }?;
         let ren: IAudioRenderClient = unsafe { render.client.GetService() }?;
         let vol: ISimpleAudioVolume = unsafe { render.client.GetService() }?;
@@ -167,35 +207,40 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: HANDLE, ready: 
             capture.client.Start()?;
             render.client.Start()?;
         }
-        Ok((cap, ren, vol))
+        Ok((capture, render, cap, ren, vol))
     })();
-    let (cap, ren, vol) = match started {
-        Ok(services) => services,
+    let (capture, render, cap, ren, vol) = match started {
+        Ok(streams) => streams,
         Err(e) => {
             let _ = ready.send(Err(e));
             return;
         }
     };
-    let _ = ready.send(Ok(()));
-
     let (cf, rf) = (&capture.format, &render.format);
-    let target = 2 * render.period as usize;
-    let mut pipe = Pipe::new(cf.rate, cf.channels, rf.rate, rf.channels, target);
     let total = unsafe { render.client.GetBufferSize() }.unwrap_or(0);
+    let capture_out = (u64::from(capture.period) * u64::from(rf.rate) / u64::from(cf.rate.max(1))) as usize;
+    let target = target_frames(capture_out, render.period as usize);
+    let ahead = (2 * render.period).min(total);
+    let _ = ready.send(Ok(format!(
+        "capture {} Hz {} ch period {}, render {} Hz {} ch period {} buffer {}, queue target {target}",
+        cf.rate, cf.channels, capture.period, rf.rate, rf.channels, render.period, total
+    )));
+    let mut pipe = Pipe::new(cf.rate, cf.channels, rf.rate, rf.channels, target);
     let mut applied_volume = u8::MAX;
     let mut last_capture = Instant::now();
-    let mut scratch: Vec<f32> = Vec::new();
+    let mut scratch: Vec<f32> = Vec::with_capacity(8192);
+    let handles = [stop.0, capture.event.0, render.event.0];
     loop {
         let volume = shared.volume.load(Ordering::Relaxed);
         if volume != applied_volume {
             let _ = unsafe { vol.SetMasterVolume(f32::from(volume.min(100)) / 100.0, std::ptr::null()) };
             applied_volume = volume;
         }
-        let waited = unsafe { WaitForMultipleObjects(&[capture.event, render.event, stop], false, 200) };
-        if waited.0 == WAIT_OBJECT_0.0 + 2 {
+        let waited = unsafe { WaitForMultipleObjects(&handles, false, 200) };
+        if waited.0 == WAIT_OBJECT_0.0 {
             break;
         }
-        if waited.0 == WAIT_OBJECT_0.0 {
+        if waited.0 == WAIT_OBJECT_0.0 + 1 {
             last_capture = Instant::now();
             while unsafe { cap.GetNextPacketSize() }.unwrap_or(0) > 0 {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
@@ -217,12 +262,17 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: HANDLE, ready: 
             }
         }
         shared.stalled.store(last_capture.elapsed() > STALL, Ordering::Relaxed);
-        let padding = unsafe { render.client.GetCurrentPadding() }.unwrap_or(total);
-        let free = total.saturating_sub(padding);
-        if free > 0
-            && let Ok(buffer) = unsafe { ren.GetBuffer(free) }
-        {
-            let count = free as usize * rf.channels as usize;
+        let Ok(padding) = (unsafe { render.client.GetCurrentPadding() }) else {
+            shared.failed.store(true, Ordering::Relaxed);
+            break;
+        };
+        let fill = ahead.saturating_sub(padding);
+        if fill > 0 {
+            let Ok(buffer) = (unsafe { ren.GetBuffer(fill) }) else {
+                shared.failed.store(true, Ordering::Relaxed);
+                break;
+            };
+            let count = fill as usize * rf.channels as usize;
             if rf.sample == Sample::F32 {
                 pipe.pull(unsafe { std::slice::from_raw_parts_mut(buffer as *mut f32, count) });
             } else {
@@ -234,18 +284,13 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: HANDLE, ready: 
                     *d = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
                 }
             }
-            let _ = unsafe { ren.ReleaseBuffer(free, 0) };
+            let _ = unsafe { ren.ReleaseBuffer(fill, 0) };
         }
-        let frames = capture.period as f32 / cf.rate as f32 + (pipe.queued_frames() as f32 + padding as f32) / rf.rate as f32;
-        shared.latency.store((frames * 1000.0).to_bits(), Ordering::Relaxed);
+        let seconds = capture.period as f32 / cf.rate as f32 + (pipe.queued_frames() as f32 + (padding + fill) as f32) / rf.rate as f32;
+        shared.latency.store((seconds * 1000.0).to_bits(), Ordering::Relaxed);
     }
     unsafe {
         let _ = capture.client.Stop();
         let _ = render.client.Stop();
-        let _ = CloseHandle(capture.event);
-        let _ = CloseHandle(render.event);
-    }
-    if let Ok(handle) = mmcss {
-        let _ = unsafe { AvRevertMmThreadCharacteristics(handle) };
     }
 }

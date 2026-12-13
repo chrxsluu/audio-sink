@@ -64,6 +64,10 @@ impl Popup {
         self.output_open = true;
     }
 
+    pub fn open_credits(&mut self) {
+        self.credits_open = true;
+    }
+
     fn go(&mut self, page: Page) {
         self.page = page;
         self.output_open = false;
@@ -154,7 +158,7 @@ impl Popup {
                     cmds.push(UiCommand::SetVolume(id.clone(), v));
                 }
                 ui.add_space(12.0);
-                if let Some(choice) = self.output_picker(ui, output) {
+                if let Some(choice) = self.output_picker(ui, name, output) {
                     cmds.push(UiCommand::SetOutput(id.clone(), choice));
                 }
                 ui.add_space(16.0);
@@ -196,13 +200,18 @@ impl Popup {
         }
     }
 
-    fn output_picker(&mut self, ui: &mut Ui, output: &OutputView) -> Option<Option<crate::settings::OutputChoice>> {
+    fn output_picker(&mut self, ui: &mut Ui, source: &str, output: &OutputView) -> Option<Option<crate::settings::OutputChoice>> {
         let mut picked = None;
+        let mut field_id = None;
+        let top = ui.cursor().min;
         ui.horizontal(|ui| {
             let (label_rect, _) = ui.allocate_exact_size(vec2(56.0, 32.0), Sense::hover());
             ui.painter().text(label_rect.left_center(), Align2::LEFT_CENTER, "Output", theme::small(), MUTE);
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
-            response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("Output, {}", output.label)));
+            field_id = Some(response.id);
+            let open = self.output_open;
+            response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{source} output, {}", output.label)));
+            ui.ctx().accesskit_node_builder(response.id, |b| b.set_expanded(open));
             if response.clicked() {
                 self.output_open = !self.output_open;
             }
@@ -216,36 +225,46 @@ impl Popup {
             let mut job = egui::text::LayoutJob::simple_singleline(output.label.clone(), theme::body(), INK);
             job.wrap = egui::text::TextWrapping::truncate_at_width(text_rect.width());
             let galley = ui.painter().layout_job(job);
+            let elided = galley.size().x >= text_rect.width() - 1.0;
             ui.painter().galley(pos2(text_rect.left(), rect.center().y - galley.size().y / 2.0), galley, INK);
             glyphs::chevron_down(ui.painter(), Rect::from_center_size(pos2(rect.right() - 15.0, rect.center().y), vec2(16.0, 16.0)), INK);
             focus_ring(ui, &response);
+            if elided {
+                response.on_hover_text(&output.label);
+            }
         });
         if self.output_open {
             ui.add_space(4.0);
-            let (x0, x1) = (ui.cursor().min.x + 56.0 + 8.0, ui.cursor().min.x + ui.available_width());
-            for (choice, label) in &output.choices {
-                let selected = *label == output.label;
+            let x0 = ui.cursor().min.x + 64.0;
+            let width = ui.available_width() - 64.0;
+            for row in &output.choices {
                 ui.horizontal(|ui| {
                     ui.add_space(64.0);
-                    let (rect, response) = ui.allocate_exact_size(vec2(x1 - x0, 28.0), Sense::click());
-                    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, true, selected, label));
-                    let color = if selected || response.hovered() || response.has_focus() { INK } else { MUTE };
-                    if selected {
-                        ui.painter().rect_filled(Rect::from_min_size(rect.min + vec2(0.0, 6.0), vec2(2.0, 16.0)), 0.0, INK);
+                    let sense = if row.available { Sense::click() } else { Sense::hover() };
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), sense);
+                    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, row.available, row.selected, &row.label));
+                    let color = if row.selected || (row.available && (response.hovered() || response.has_focus())) { INK } else { MUTE };
+                    if row.selected {
+                        ui.painter().rect_filled(Rect::from_center_size(pos2(rect.left() + 5.0, rect.center().y), vec2(8.0, 8.0)), 0.0, INK);
                     }
-                    let mut job = egui::text::LayoutJob::simple_singleline(label.clone(), theme::body(), color);
-                    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 14.0);
+                    let mut job = egui::text::LayoutJob::simple_singleline(row.label.clone(), theme::body(), color);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 22.0);
                     let galley = ui.painter().layout_job(job);
-                    ui.painter().galley(pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0), galley, color);
+                    ui.painter().galley(pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0), galley, color);
                     dotted_hline(ui.painter(), rect.left(), rect.right(), rect.bottom() - 1.0);
                     focus_ring(ui, &response);
                     if response.clicked() {
-                        picked = Some(choice.clone());
+                        picked = Some(row.choice.clone());
                     }
                 });
             }
-            if picked.is_some() {
+            let area = Rect::from_min_max(top, pos2(x0 + width, ui.cursor().min.y));
+            let clicked_outside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !area.contains(p)));
+            if picked.is_some() || clicked_outside {
                 self.output_open = false;
+            }
+            if let (Some(_), Some(id)) = (&picked, field_id) {
+                ui.memory_mut(|m| m.request_focus(id));
             }
         }
         picked
@@ -293,13 +312,18 @@ impl Popup {
         }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(egui::RichText::new(format!("v{version} · ")).font(theme::small()).color(MUTE));
             let galley = ui.painter().layout_no_wrap("Credits".into(), theme::small(), MUTE);
-            let (rect, response) = ui.allocate_exact_size(galley.size(), Sense::click());
+            let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x, 24.0), Sense::click());
+            let open = self.credits_open;
             response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Credits"));
+            ui.ctx().accesskit_node_builder(response.id, |b| b.set_expanded(open));
             let color = if response.hovered() || response.has_focus() { INK } else { MUTE };
-            ui.painter().galley(rect.min, galley, color);
-            ui.painter().line_segment([pos2(rect.left(), rect.bottom() + 1.0), pos2(rect.right(), rect.bottom() + 1.0)], Stroke::new(1.0, color));
+            let text_top = rect.center().y - galley.size().y / 2.0;
+            let underline = text_top + galley.size().y + 1.5;
+            ui.painter().galley(pos2(rect.left(), text_top), galley, color);
+            ui.painter().line_segment([pos2(rect.left(), underline), pos2(rect.right(), underline)], Stroke::new(1.0, color));
             focus_ring(ui, &response);
             if response.clicked() {
                 self.credits_open = !self.credits_open;

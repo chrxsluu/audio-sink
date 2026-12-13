@@ -452,7 +452,7 @@
 <li>Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.</li>
 <li>Switching output while playing takes effect immediately.</li>
 </ul>
-<p><strong>UI:</strong> under the volume slider, a row <code>Output  [Speakers ▾]</code>. The list shows <code>Windows default (&lt;current default name&gt;)</code> then every active playback device by its Windows name, refreshed each time the popup opens. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.</p>
+<p><strong>UI:</strong> under the volume slider, a row <code>Output  [Speakers ▾]</code>. The list shows <code>&lt;current default name&gt; · Windows default</code> then every active playback device by its Windows name, refreshed each time the popup opens. A saved device that is unplugged stays in the list as <code>&lt;name&gt; (unplugged)</code>, selected but not clickable, and the closed field reads <code>&lt;name&gt; unplugged · using &lt;default name&gt;</code>. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.</p>
 <p><strong>Also in v0.2:</strong> the app version comes from the release tag (the release workflow fails if <code>Cargo.toml</code> and the tag disagree), and the Settings footer becomes <code>v0.2.0 · Credits</code>, where Credits reveals the attribution line.</p>
 <p><strong>Left to the builder:</strong> relay buffer sizes within the latency target; how the endpoint list is refreshed beyond popup open.</p>
 <h2 id="left-to-the-builder">Left to the builder</h2>

@@ -63,6 +63,7 @@ fn states() -> Vec<(&'static str, Screen, bool)> {
         ("Bluetooth off", Screen::NoBluetooth, false),
         ("No devices", Screen::NoDevices, false),
         ("Settings", Screen::NoDevices, true),
+        ("Credits open", Screen::NoDevices, true),
     ]
 }
 
@@ -89,7 +90,7 @@ impl eframe::App for Preview {
                             ui.set_width(theme::WIDTH);
                             ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
                             ui.add_space(4.0);
-                            popup.show(ui, screen, &settings, "0.1.0");
+                            popup.show(ui, screen, &settings, env!("CARGO_PKG_VERSION"));
                         });
                     }
                 });
@@ -142,6 +143,9 @@ fn main() -> eframe::Result {
                     }
                     if *name == "Output open" {
                         p.open_output_list();
+                    }
+                    if *name == "Credits open" {
+                        p.open_credits();
                     }
                     p
                 })
