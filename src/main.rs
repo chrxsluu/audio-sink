@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod settings;
+
 #[cfg(windows)]
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
