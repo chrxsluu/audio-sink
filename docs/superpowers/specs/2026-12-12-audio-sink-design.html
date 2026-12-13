@@ -207,6 +207,7 @@
 </ul>
 </li>
 <li><a href="#build-and-delivery">Build and delivery</a></li>
+<li><a href="#output-device-per-source-v02-approved-2026-12-12">Output device per source (v0.2, approved 2026-12-12)</a></li>
 <li><a href="#left-to-the-builder">Left to the builder</a></li>
 </ul>
 </nav>
@@ -413,6 +414,47 @@
 <li>A private GitHub repo <code>audio-sink</code>. GitHub doesn't allow private forks, so it's a fresh repo that credits v1 and v2 in the README and LICENSE. One Actions workflow builds the release <code>.exe</code> on tags.</li>
 <li>Logic that doesn't touch Windows (recovery policy, reconnect backoff, settings parsing) lives in plain Rust modules with unit tests that run on the Mac (<code>cargo test</code>).</li>
 </ul>
+<h2 id="output-device-per-source-v02-approved-2026-12-12">Output device per source (v0.2, approved 2026-12-12)</h2>
+<p><strong>Why:</strong> the owner has two playback devices (headphones and speakers) and wants to choose where each source plays. Windows gives no supported way to route the Bluetooth sink's audio: it plays on the default playback device, and v2 found the per-app setting is often ignored.</p>
+<p><strong>Approaches considered:</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>Trade-off</th>
+<th>Verdict</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>audio-sink plays the audio itself</strong></td>
+<td>Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds ~30–50 ms delay and an audio pipeline to maintain.</td>
+<td><strong>Picked by the owner</strong></td>
+</tr>
+<tr>
+<td>Switch Windows' default output</td>
+<td>Reliable, but moves every app on the PC, not just the source.</td>
+<td>Rejected</td>
+</tr>
+<tr>
+<td>Windows' hidden per-app output setting</td>
+<td>Cheapest, but often ignored for the Bluetooth sink.</td>
+<td>Rejected</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Behaviour:</strong></p>
+<ul>
+<li>Each source remembers its output (owner's decision): <code>Windows default</code> or a specific playback device. Default for every source is <code>Windows default</code>, which keeps today's path with no extra delay.</li>
+<li>With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device (format converted by Windows via <code>AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM</code>), relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.</li>
+<li>The per-source volume applies to whichever path is playing: the loopback session in <code>Windows default</code>, audio-sink's own render session otherwise.</li>
+<li>If the chosen device disappears (unplugged, disabled), the source falls back to <code>Windows default</code> until the device comes back; the choice is kept.</li>
+<li>Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.</li>
+<li>Switching output while playing takes effect immediately.</li>
+</ul>
+<p><strong>UI:</strong> under the volume slider, a row <code>Output  [Speakers ▾]</code>. The list shows <code>Windows default (&lt;current default name&gt;)</code> then every active playback device by its Windows name, refreshed each time the popup opens. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.</p>
+<p><strong>Also in v0.2:</strong> the app version comes from the release tag (the release workflow fails if <code>Cargo.toml</code> and the tag disagree), and the Settings footer becomes <code>v0.2.0 · Credits</code>, where Credits reveals the attribution line.</p>
+<p><strong>Left to the builder:</strong> relay buffer sizes within the latency target; how the endpoint list is refreshed beyond popup open.</p>
 <h2 id="left-to-the-builder">Left to the builder</h2>
 <ul>
 <li>Module layout, threading model (WinRT async vs. a worker thread), and how the popup window is created, kept warm, hidden, and positioned next to the tray.</li>

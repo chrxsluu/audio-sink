@@ -143,6 +143,33 @@ A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber
 - A private GitHub repo `audio-sink`. GitHub doesn't allow private forks, so it's a fresh repo that credits v1 and v2 in the README and LICENSE. One Actions workflow builds the release `.exe` on tags.
 - Logic that doesn't touch Windows (recovery policy, reconnect backoff, settings parsing) lives in plain Rust modules with unit tests that run on the Mac (`cargo test`).
 
+## Output device per source (v0.2, approved 2026-12-12)
+
+**Why:** the owner has two playback devices (headphones and speakers) and wants to choose where each source plays. Windows gives no supported way to route the Bluetooth sink's audio: it plays on the default playback device, and v2 found the per-app setting is often ignored.
+
+**Approaches considered:**
+
+| Approach | Trade-off | Verdict |
+|---|---|---|
+| **audio-sink plays the audio itself** | Reads the Bluetooth stream from the hidden "A2DP SNK" capture endpoint (WASAPI shared mode) and plays it on the chosen device, muting Windows' own copy. Only the Bluetooth audio moves. Adds ~30–50 ms delay and an audio pipeline to maintain. | **Picked by the owner** |
+| Switch Windows' default output | Reliable, but moves every app on the PC, not just the source. | Rejected |
+| Windows' hidden per-app output setting | Cheapest, but often ignored for the Bluetooth sink. | Rejected |
+
+**Behaviour:**
+
+- Each source remembers its output (owner's decision): `Windows default` or a specific playback device. Default for every source is `Windows default`, which keeps today's path with no extra delay.
+- With a specific device chosen, audio-sink opens a shared-mode capture on the source's A2DP SNK endpoint and a shared-mode render on the chosen device (format converted by Windows via `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`), relays packets on its own thread, and mutes Windows' loopback session for that source so nothing plays twice.
+- The per-source volume applies to whichever path is playing: the loopback session in `Windows default`, audio-sink's own render session otherwise.
+- If the chosen device disappears (unplugged, disabled), the source falls back to `Windows default` until the device comes back; the choice is kept.
+- Silent-audio recovery keeps working: audio-sink owns the loopback mute while relaying, so it isn't mistaken for the user's mute, and a restart also restarts the relay's capture stream. Whether that is enough to clear a stalled path is a hardware check.
+- Switching output while playing takes effect immediately.
+
+**UI:** under the volume slider, a row `Output  [Speakers ▾]`. The list shows `Windows default (<current default name>)` then every active playback device by its Windows name, refreshed each time the popup opens. Same 1-bit style: dotted box, square corners, the open list drawn as dotted-ruled rows.
+
+**Also in v0.2:** the app version comes from the release tag (the release workflow fails if `Cargo.toml` and the tag disagree), and the Settings footer becomes `v0.2.0 · Credits`, where Credits reveals the attribution line.
+
+**Left to the builder:** relay buffer sizes within the latency target; how the endpoint list is refreshed beyond popup open.
+
 ## Left to the builder
 
 - Module layout, threading model (WinRT async vs. a worker thread), and how the popup window is created, kept warm, hidden, and positioned next to the tray.
