@@ -76,6 +76,7 @@ struct Stream {
     event: Event,
     format: Format,
     period: u32,
+    low_latency: bool,
 }
 
 struct Shared {
@@ -187,7 +188,7 @@ fn open(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<Stream> {
         (plain, frames)
     };
     unsafe { client.SetEventHandle(event.0) }?;
-    Ok(Stream { client, event, format, period })
+    Ok(Stream { client, event, format, period, low_latency: low_latency.is_ok() })
 }
 
 fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
@@ -198,8 +199,8 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
     let _setup = ThreadSetup(unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task) }.ok());
     let started = (|| -> Result<(Stream, Stream, IAudioCaptureClient, IAudioRenderClient, ISimpleAudioVolume)> {
         let enumerator: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }?;
-        let capture = open(&enumerator, capture_id)?;
-        let render = open(&enumerator, render_id)?;
+        let capture = open(&enumerator, capture_id).map_err(|e| windows::core::Error::new(e.code(), format!("capture open: {}", e.message())))?;
+        let render = open(&enumerator, render_id).map_err(|e| windows::core::Error::new(e.code(), format!("render open: {}", e.message())))?;
         let cap: IAudioCaptureClient = unsafe { capture.client.GetService() }?;
         let ren: IAudioRenderClient = unsafe { render.client.GetService() }?;
         let vol: ISimpleAudioVolume = unsafe { render.client.GetService() }?;
@@ -222,8 +223,16 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
     let target = target_frames(capture_out, render.period as usize);
     let ahead = (2 * render.period).min(total);
     let _ = ready.send(Ok(format!(
-        "capture {} Hz {} ch period {}, render {} Hz {} ch period {} buffer {}, queue target {target}",
-        cf.rate, cf.channels, capture.period, rf.rate, rf.channels, render.period, total
+        "capture {} Hz {} ch period {} ({}), render {} Hz {} ch period {} buffer {} ({}), queue target {target}",
+        cf.rate,
+        cf.channels,
+        capture.period,
+        if capture.low_latency { "low latency" } else { "default" },
+        rf.rate,
+        rf.channels,
+        render.period,
+        total,
+        if render.low_latency { "low latency" } else { "default" }
     )));
     let mut pipe = Pipe::new(cf.rate, cf.channels, rf.rate, rf.channels, target);
     let mut applied_volume = u8::MAX;

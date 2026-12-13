@@ -12,6 +12,7 @@ pub struct AudioState {
     pub restarting: Option<u8>,
     pub manual_restart: bool,
     pub exhausted: bool,
+    pub relay_failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +37,14 @@ pub struct OutputView {
 
 pub fn effective_output(saved: Option<&OutputChoice>, outputs: &[OutputDevice]) -> Option<String> {
     saved.filter(|c| outputs.iter().any(|o| o.id == c.id)).map(|c| c.id.clone())
+}
+
+fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputView {
+    let mut view = output_view(saved, &audio.outputs, &audio.default_output);
+    if let (true, Some(c)) = (audio.relay_failed, saved) {
+        view.label = format!("{} not responding · using {}", c.name, audio.default_output);
+    }
+    view
 }
 
 pub fn output_view(saved: Option<&OutputChoice>, outputs: &[OutputDevice], default_name: &str) -> OutputView {
@@ -189,11 +198,7 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
             id: id.into(),
             name: name_of(engine, id).into(),
             volume: engine.settings().devices.get(id).map_or(100, |d| d.volume),
-            output: output_view(
-                engine.settings().devices.get(id).and_then(|d| d.output.as_ref()),
-                &audio.outputs,
-                &audio.default_output,
-            ),
+            output: current_output(engine.settings().devices.get(id).and_then(|d| d.output.as_ref()), audio),
             status: current_status(engine, audio),
             history: audio.history.clone(),
             restart_busy: audio.restarting.is_some() || audio.manual_restart,
@@ -395,6 +400,15 @@ mod tests {
         let audio = AudioState { outputs: outputs(), default_output: "Speakers".into(), ..audible() };
         let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
         assert_eq!(output.label, "Headphones");
+    }
+
+    #[test]
+    fn failed_relay_says_where_sound_is_playing() {
+        let mut e = playing();
+        e.step(Input::SetOutput { id: "fire".into(), output: Some(hp_choice()) }, Instant::now());
+        let audio = AudioState { outputs: outputs(), default_output: "Speakers".into(), relay_failed: true, ..audible() };
+        let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
+        assert_eq!(output.label, "Headphones not responding · using Speakers");
     }
 
     #[test]

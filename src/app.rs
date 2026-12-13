@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+const RELAY_RETRY: Duration = Duration::from_secs(30);
 const BIND_INTERVAL: Duration = Duration::from_millis(100);
 const METER_INTERVAL: Duration = Duration::from_millis(50);
 const HISTORY: usize = crate::dither::HISTORY_COLUMNS;
@@ -50,7 +51,7 @@ struct Worker {
     outputs: Vec<OutputDevice>,
     default_output: String,
     stale_mute_cleared: bool,
-    relay_failed: Option<(String, String)>,
+    relay_failed: Option<((String, String), Instant)>,
     manual: bool,
     path: std::path::PathBuf,
     snapshot: Arc<Mutex<Snapshot>>,
@@ -182,7 +183,7 @@ impl Worker {
     }
 
     fn wants_relay(&self, id: &str) -> bool {
-        self.wanted_relay().is_some_and(|w| w.0 == id && self.relay_failed.as_ref() != Some(&w))
+        self.wanted_relay().is_some_and(|w| w.0 == id && !self.gave_up_on(&w))
     }
 
     fn awaiting_relay(&self) -> bool {
@@ -200,19 +201,37 @@ impl Worker {
         self.reconcile();
     }
 
+    fn gave_up_on(&self, pair: &(String, String)) -> bool {
+        self.relay_failed.as_ref().is_some_and(|(p, _)| p == pair)
+    }
+
+    fn give_up(&mut self, pair: (String, String)) {
+        self.relay_failed = Some((pair, Instant::now()));
+    }
+
+    fn release_to_windows(&mut self, device: &str) {
+        let volume = self.engine.settings().devices.get(device).map_or(100, |d| d.volume);
+        self.volume_applied = self.audio.set_volume(device, volume);
+        self.audio.set_mute(device, false);
+    }
+
     fn reconcile(&mut self) {
         let wanted = self.wanted_relay();
-        if self.relay_failed.is_some() && self.relay_failed != wanted {
+        let mut retrying = false;
+        if let Some((pair, at)) = &self.relay_failed
+            && (Some(pair) != wanted.as_ref() || at.elapsed() >= RELAY_RETRY)
+        {
+            retrying = Some(pair) == wanted.as_ref();
             self.relay_failed = None;
         }
         let current = self.relay.as_ref().map(|(d, r)| (d.clone(), r.render_id().to_string()));
-        if self.relay.as_ref().is_some_and(|(_, r)| r.failed()) {
+        if let Some(pair) = current.clone().filter(|_| self.relay.as_ref().is_some_and(|(_, r)| r.failed())) {
             system::log("relay output stopped responding, using Windows default");
-            self.relay_failed = current.clone();
+            self.give_up(pair);
         }
         let streaming = self.sample.is_streaming == Some(true);
         let broken = self.relay.as_ref().is_some_and(|(_, r)| r.failed() || (r.stalled() && streaming));
-        let desired = wanted.filter(|w| self.relay_failed.as_ref() != Some(w));
+        let desired = wanted.filter(|w| !self.gave_up_on(w));
         let kicking = self.tracker.recovery().is_some_and(|r| r.phase() == Phase::KickMuted);
         if desired == current && !broken {
             return;
@@ -221,7 +240,7 @@ impl Worker {
             system::log(&format!("relay stopped for {device}"));
             self.volume_applied = false;
             if desired.as_ref().is_none_or(|(d, _)| *d != device) {
-                self.audio.set_mute(&device, false);
+                self.release_to_windows(&device);
             }
         }
         if kicking {
@@ -230,16 +249,21 @@ impl Worker {
         if let Some((device, render)) = desired {
             let volume = self.engine.settings().devices.get(&device).map_or(100, |d| d.volume);
             let Some(capture) = self.audio.capture_id(&device) else { return };
-            self.audio.set_mute(&device, true);
+            if !retrying {
+                self.audio.set_mute(&device, true);
+            }
             match Relay::start(&capture, &render, volume) {
                 Ok(relay) => {
-                    system::log(&format!("relay started for {device} -> {render}: {}", relay.info()));
+                    let muted = self.audio.set_mute(&device, true);
+                    system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
                     self.relay = Some((device, relay));
                 }
                 Err(e) => {
                     system::log(&format!("relay failed for {device}, using Windows default: {e}"));
-                    self.audio.set_mute(&device, false);
-                    self.relay_failed = Some((device, render));
+                    if !retrying {
+                        self.release_to_windows(&device);
+                    }
+                    self.give_up((device, render));
                 }
             }
         }
@@ -304,6 +328,7 @@ impl Worker {
             }
             UiCommand::RestartAudio => {
                 self.manual = true;
+                self.relay_failed = None;
                 return true;
             }
             UiCommand::OpenBluetoothSettings => {
@@ -411,6 +436,7 @@ impl Worker {
             restarting: r.restarting(),
             manual_restart: r.kick_reason() == Some(KickReason::Manual),
             exhausted: r.exhausted(),
+            relay_failed: self.relay_failed.is_some(),
             outputs: self.outputs.clone(),
             default_output: self.default_output.clone(),
         });
