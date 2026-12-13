@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetMessageW, GetSystemMetrics, HICON, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
     SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_LBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
+    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -125,7 +125,7 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             let event = (lparam.0 & 0xffff) as u32;
             let fire = |e| HANDLER.get().map(|f| f(e));
             match event {
-                NIN_SELECT | NIN_KEYSELECT | WM_LBUTTONUP => {
+                NIN_SELECT | NIN_KEYSELECT => {
                     fire(TrayEvent::Click(x, y));
                 }
                 WM_CONTEXTMENU => {

@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const GAP: i32 = 8;
 
 static LAST_REQUEST: AtomicI32 = AtomicI32::new(0);
+static HIDDEN_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut _)
@@ -46,7 +47,12 @@ pub fn show_at(raw: isize, anchor: Option<(i32, i32)>) {
 }
 
 pub fn hide(raw: isize) {
+    *HIDDEN_AT.lock().unwrap() = Some(std::time::Instant::now());
     let _ = unsafe { ShowWindow(hwnd(raw), SW_HIDE) };
+}
+
+pub fn hidden_just_now() -> bool {
+    HIDDEN_AT.lock().unwrap().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
 }
 
 pub fn fit(raw: isize, content: i32) -> bool {

@@ -25,6 +25,7 @@ mod windows_main {
         shows: Receiver<Show>,
         hwnd: isize,
         focused_once: bool,
+        visible: bool,
         frames: u32,
         resizes: u32,
         window_start: std::time::Instant,
@@ -33,6 +34,7 @@ mod windows_main {
     impl App {
         fn hide(&mut self) {
             self.focused_once = false;
+            self.visible = false;
             popup::hide(self.hwnd);
             let _ = self.tx.send(Msg::Ui(UiCommand::Visible(false)));
         }
@@ -51,6 +53,7 @@ mod windows_main {
         fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
             while let Ok(show) = self.shows.try_recv() {
                 self.focused_once = false;
+                self.visible = true;
                 let _ = self.tx.send(Msg::Ui(UiCommand::Visible(true)));
                 match show {
                     Show::Main => self.popup.reset(),
@@ -84,6 +87,11 @@ mod windows_main {
             }
             if hide {
                 self.hide();
+            }
+            if self.visible {
+                // With G-Sync/FreeSync for windowed apps, the focused window's frame rate sets the monitor's refresh
+                // rate, and with it the cursor's. A popup that redraws rarely drags the whole desktop down to a few Hz.
+                ui.ctx().request_repaint();
             }
         }
 
@@ -129,7 +137,11 @@ mod windows_main {
                         ctx.request_repaint();
                     };
                     match event {
-                        TrayEvent::Click(x, y) => show(Show::Main, Some((x, y))),
+                        TrayEvent::Click(x, y) => {
+                            if !popup::hidden_just_now() {
+                                show(Show::Main, Some((x, y)));
+                            }
+                        }
                         TrayEvent::Open => show(Show::Main, None),
                         TrayEvent::Settings => show(Show::Settings, None),
                         TrayEvent::Quit => {
@@ -154,6 +166,7 @@ mod windows_main {
                     shows,
                     hwnd,
                     focused_once: false,
+                    visible: false,
                     frames: 0,
                     resizes: 0,
                     window_start: std::time::Instant::now(),

@@ -278,6 +278,8 @@ impl Worker {
         };
         self.tray.set(snapshot.tray.0, &snapshot.tray.1);
         *self.snapshot.lock().unwrap() = snapshot;
-        self.repaint.request_repaint();
+        if self.visible {
+            self.repaint.request_repaint();
+        }
     }
 }
