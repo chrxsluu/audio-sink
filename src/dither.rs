@@ -4,12 +4,14 @@ const BAYER: [u8; 64] = [
     61, 29, 53, 21,
 ];
 
+pub const HISTORY_COLUMNS: usize = 170;
+
 pub fn history_mask(levels: &[f32], width: usize, height: usize) -> Vec<bool> {
     let mut mask = vec![false; width * height];
     let shown = &levels[levels.len().saturating_sub(width)..];
     let offset = width - shown.len();
-    for x in 0..width {
-        let level = if x < offset { 0.0 } else { shown[x - offset].clamp(0.0, 1.0) };
+    for x in offset..width {
+        let level = shown[x - offset].clamp(0.0, 1.0);
         let cells = level * height as f32;
         let full = cells.floor() as usize;
         for y in 0..height {
@@ -49,11 +51,11 @@ mod tests {
     }
 
     #[test]
-    fn history_shorter_than_width_is_floor_on_the_left() {
+    fn unmeasured_columns_stay_dark() {
         let (w, h) = (10, 8);
         let mask = history_mask(&[1.0], w, h);
         assert!((0..h).all(|y| mask[y * w + 9]));
-        assert!((0..h - 1).all(|y| !mask[y * w]));
+        assert!((0..h).all(|y| (0..9).all(|x| !mask[y * w + x])));
     }
 
 }

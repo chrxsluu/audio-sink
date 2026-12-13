@@ -193,7 +193,7 @@ Optional chip, then the tone mark, then the words in the tone's colour and weigh
 Name in Body Ink White on the left. On the right are the status ("turned off" in Mute Grey, or nothing) and one underlined action: "Switch" while something plays, otherwise "Connect". Rows sit between full-width dotted rules with 8px above and below.
 
 ### Meter (signature)
-The 18px band is a scrolling loudness history: 170 columns of 2px, newest on the right, sampled about 20 times a second while the popup is open. Each column's height is the loudness (square-root scale), and its top cell is Bayer-dithered. Silence is a dotted baseline (every other cell of the bottom row). When nothing is connected the band is black. It is the only motion in the system, and it moves only because sound does; all other style animation time is zero.
+The 18px band is a scrolling loudness history: 170 columns of 2px, newest on the right, sampled about 20 times a second while the popup is open. Each column's height is the loudness (linear peak), and its top cell is Bayer-dithered. Silence is a dotted baseline (every other cell of the bottom row); columns not measured yet stay black. When nothing is connected the band is black. It is the only motion in the system, and it moves only because sound does; all other style animation time is zero.
 
 ## Do's and Don'ts
 

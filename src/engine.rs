@@ -148,7 +148,9 @@ impl Engine {
                     self.listen_all(&mut fx);
                 }
             }
-            Input::Switch { id } => match self.unblock(&id, &mut fx) {
+            Input::Switch { id } => {
+                self.unblock(&id, &mut fx);
+                match self.playing.clone() {
                 Some(from) if from != id => {
                     self.switch_from = Some(from);
                     self.activity = Activity::Switching { to: id.clone() };
@@ -156,7 +158,8 @@ impl Engine {
                 }
                 Some(_) => {}
                 None => self.open(&id, &mut fx),
-            },
+                }
+            }
             Input::Connect { id } => {
                 self.unblock(&id, &mut fx);
                 if self.playing.is_none() {
@@ -277,12 +280,11 @@ impl Engine {
         rows.into_iter()
     }
 
-    fn unblock(&mut self, id: &str, fx: &mut Vec<Effect>) -> Option<String> {
+    fn unblock(&mut self, id: &str, fx: &mut Vec<Effect>) {
         if let Some(d) = self.settings.devices.get_mut(id).filter(|d| d.blocked) {
             d.blocked = false;
             fx.push(Effect::Save);
         }
-        self.playing.clone()
     }
 
     fn blocked(&self, id: &str) -> bool {
@@ -635,8 +637,17 @@ mod tests {
         t.go(Input::TurnOff { id: id("tab") });
         let fx = t.go(Input::Switch { id: id("tab") });
         assert!(fx.contains(&open("tab")), "{fx:?}");
+        assert!(!t.e.settings().devices["tab"].blocked && fx.contains(&Effect::Save));
+        assert!(t.go(Input::Opened { id: id("tab") }).contains(&close("fire")));
+    }
+
+    #[test]
+    fn connect_while_playing_only_turns_the_device_back_on() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::TurnOff { id: id("tab") });
+        assert_eq!(t.go(Input::Connect { id: id("tab") }), vec![Effect::Save]);
         assert!(!t.e.settings().devices["tab"].blocked);
-        assert_eq!(t.go(Input::Opened { id: id("tab") }).contains(&close("fire")), true);
     }
 
     #[test]

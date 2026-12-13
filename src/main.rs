@@ -41,9 +41,7 @@ mod windows_main {
             self.frames += 1;
             self.resizes += u32::from(resized);
             if self.window_start.elapsed() >= std::time::Duration::from_secs(5) {
-                if self.frames > 150 || self.resizes > 10 {
-                    system::log(&format!("popup busy: {} frames, {} resizes in 5 s", self.frames, self.resizes));
-                }
+                system::log(&format!("popup: {} frames, {} resizes in 5 s", self.frames, self.resizes));
                 (self.frames, self.resizes, self.window_start) = (0, 0, std::time::Instant::now());
             }
         }

@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicI32, Ordering};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -6,6 +7,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const GAP: i32 = 8;
+
+static LAST_REQUEST: AtomicI32 = AtomicI32::new(0);
 
 fn hwnd(raw: isize) -> HWND {
     HWND(raw as *mut _)
@@ -55,6 +58,9 @@ pub fn fit(raw: isize, content: i32) -> bool {
     let Some(height) = crate::geometry::fitted_outer_height(outer.bottom - outer.top, client.bottom - client.top, content) else {
         return false;
     };
+    if LAST_REQUEST.swap(height, Ordering::Relaxed) == height {
+        return false;
+    }
     let area = work_area(POINT { x: outer.left, y: outer.top });
     let top = if outer.bottom >= area.bottom - 2 * GAP { outer.bottom - height } else { outer.top };
     let _ = unsafe { SetWindowPos(hwnd(raw), None, outer.left, top.max(area.top), outer.right - outer.left, height, SWP_NOACTIVATE) };

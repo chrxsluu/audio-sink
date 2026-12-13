@@ -1,7 +1,7 @@
 pub mod glyphs;
 pub mod theme;
 
-use crate::dither::history_mask;
+use crate::dither::{HISTORY_COLUMNS, history_mask};
 use crate::settings::Settings;
 use crate::view::{Row, RowAction, Screen, Status, Tone};
 use egui::{
@@ -31,7 +31,7 @@ enum Page {
     Settings,
 }
 
-const METER_CELLS: (usize, usize) = (170, 9);
+const METER_CELLS: (usize, usize) = (HISTORY_COLUMNS, 9);
 const MAX_ROWS: usize = 6;
 
 pub struct Popup {
@@ -167,7 +167,7 @@ impl Popup {
         let full = rect.expand2(vec2(PAD, 0.0));
         let (w, h) = METER_CELLS;
         let mask = match history {
-            Some(levels) => history_mask(&levels.iter().map(|p| p.sqrt().min(1.0)).collect::<Vec<_>>(), w, h),
+            Some(levels) => history_mask(levels, w, h),
             None => vec![false; w * h],
         };
         let pixels = mask.iter().map(|lit| if *lit { INK } else { BG }).collect();
@@ -406,10 +406,22 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                     RowAction::Switch => "Switch",
                     RowAction::Connect => "Connect",
                 };
-                let right = 140.0;
-                ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| truncated(ui, &row.name, theme::body(), INK, Role::Label));
+                let right = 80.0;
+                ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| {
+                    ui.horizontal(|ui| {
+                        truncated(ui, &row.name, theme::body(), INK, Role::Label);
+                        if !row.status.is_empty() {
+                            ui.add_space(4.0);
+                            painted_text(ui, &row.status, theme::body(), MUTE);
+                        }
+                    });
+                });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = format!("{action} {}", row.name);
+                    let label = if row.status.is_empty() {
+                        format!("{action} {}", row.name)
+                    } else {
+                        format!("{action} {} ({})", row.name, row.status)
+                    };
                     let r = link(ui, action);
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                     if r.clicked() {
@@ -418,10 +430,6 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                             RowAction::Connect => UiCommand::Connect(row.id.clone()),
                         });
                     }
-                    if !row.status.is_empty() {
-                        ui.add_space(4.0);
-                        painted_text(ui, &row.status, tone_font(row.tone), tone_color(row.tone));
-                    }
                 });
             });
             ui.add_space(8.0);
@@ -429,7 +437,8 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
         }
     };
     if rows.len() > MAX_ROWS {
-        egui::ScrollArea::vertical().max_height(MAX_ROWS as f32 * 37.0).show(ui, draw);
+        let height = MAX_ROWS as f32 * 37.0;
+        egui::ScrollArea::vertical().max_height(height).min_scrolled_height(height).show(ui, draw);
     } else {
         draw(ui);
     }

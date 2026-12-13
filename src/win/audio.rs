@@ -16,6 +16,7 @@ struct Binding {
     capture_id: String,
     guid: String,
     render_id: String,
+    meter: Option<IAudioMeterInformation>,
 }
 
 pub struct Audio {
@@ -51,8 +52,9 @@ impl Audio {
         };
         sample.endpoint_found = true;
         sample.is_streaming = jack_connected(&endpoint);
-        if let Ok(meter) = unsafe { endpoint.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) } {
-            sample.peak = unsafe { meter.GetPeakValue() }.unwrap_or(0.0);
+        let meter = unsafe { endpoint.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }.ok();
+        if let Some(m) = &meter {
+            sample.peak = unsafe { m.GetPeakValue() }.unwrap_or(0.0);
         }
         if let Some((volume, render_id)) = find_session(&enumerator, binding) {
             if let Ok(muted) = unsafe { volume.GetMute() } {
@@ -61,15 +63,13 @@ impl Audio {
             }
             self.bindings.get_mut(device_id).unwrap().render_id = render_id;
         }
+        self.bindings.get_mut(device_id).unwrap().meter = meter;
         sample
     }
 
     pub fn peak(&mut self, device_id: &str) -> f32 {
-        let (Some(binding), Some(enumerator)) = (self.bindings.get(device_id), enumerator()) else { return 0.0 };
-        let Ok(endpoint) = (unsafe { enumerator.GetDevice(&HSTRING::from(binding.capture_id.as_str())) }) else { return 0.0 };
-        unsafe { endpoint.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
-            .and_then(|m| unsafe { m.GetPeakValue() })
-            .unwrap_or(0.0)
+        let Some(meter) = self.bindings.get(device_id).and_then(|b| b.meter.as_ref()) else { return 0.0 };
+        unsafe { meter.GetPeakValue() }.unwrap_or(0.0)
     }
 
     pub fn set_mute(&mut self, device_id: &str, mute: bool) -> bool {
@@ -178,7 +178,7 @@ fn discover(enumerator: &IMMDeviceEnumerator, device: &str) -> Option<Binding> {
             let capture_id = format!("{CAPTURE_PREFIX}{guid}");
             let Ok(capture) = (unsafe { enumerator.GetDevice(&HSTRING::from(capture_id.as_str())) }) else { continue };
             if is_endpoint_of_device(&capture, device) {
-                return Some(Binding { capture_id, guid: guid.to_string(), render_id: device_id(&render) });
+                return Some(Binding { capture_id, guid: guid.to_string(), render_id: device_id(&render), meter: None });
             }
         }
     }

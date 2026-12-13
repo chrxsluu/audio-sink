@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const METER_INTERVAL: Duration = Duration::from_millis(50);
-const HISTORY: usize = 170;
+const HISTORY: usize = crate::dither::HISTORY_COLUMNS;
 
 pub enum Msg {
     Input(Input),
@@ -87,9 +87,12 @@ pub fn spawn_engine(
         };
         w.input(Input::Startup);
         let mut next_sample = Instant::now();
+        let mut next_meter = Instant::now();
+        let (mut wakes, mut window) = (0u32, Instant::now());
         loop {
-            let meter_due = if w.visible && w.engine.playing().is_some() { METER_INTERVAL } else { crate::recovery::SAMPLE_INTERVAL };
-            let wait = next_sample.saturating_duration_since(Instant::now()).min(meter_due);
+            let metering = w.visible && w.engine.playing().is_some();
+            let due = if metering { next_sample.min(next_meter) } else { next_sample };
+            let wait = due.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
             match rx.recv_timeout(wait) {
                 Ok(Msg::Input(i)) => w.input(i),
                 Ok(Msg::Ui(cmd)) => {
@@ -100,13 +103,23 @@ pub fn spawn_engine(
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            if Instant::now() >= next_sample {
+            let now = Instant::now();
+            if now >= next_sample {
                 w.input(Input::Tick);
                 next_sample = Instant::now() + w.sample();
-            } else if w.visible {
+                next_meter = now + METER_INTERVAL;
+            } else if metering && now >= next_meter {
                 w.meter();
+                next_meter = now + METER_INTERVAL;
             }
             w.publish();
+            wakes += 1;
+            if window.elapsed() >= Duration::from_secs(5) {
+                if w.visible {
+                    system::log(&format!("engine: {wakes} wakes in 5 s"));
+                }
+                (wakes, window) = (0, Instant::now());
+            }
         }
     })
 }

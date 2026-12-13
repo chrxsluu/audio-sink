@@ -45,7 +45,6 @@ pub struct Row {
     pub id: String,
     pub name: String,
     pub status: String,
-    pub tone: Tone,
     pub action: RowAction,
 }
 
@@ -74,7 +73,6 @@ fn rows(engine: &Engine) -> Vec<Row> {
             id: id.into(),
             name: name.into(),
             status: if blocked { "turned off" } else { "" }.into(),
-            tone: Tone::Normal,
             action: if playing.is_some() { RowAction::Switch } else { RowAction::Connect },
         })
         .collect()
@@ -272,7 +270,7 @@ mod tests {
             .iter()
             .map(|r| {
                 let (id, name) = r.split_once(':').unwrap();
-                Row { id: id.into(), name: name.into(), status: "".into(), tone: Tone::Normal, action: RowAction::Connect }
+                Row { id: id.into(), name: name.into(), status: "".into(), action: RowAction::Connect }
             })
             .collect()
     }
@@ -283,8 +281,8 @@ mod tests {
         e.step(Input::TurnOff { id: "tab".into() }, Instant::now());
         let Screen::Current { rows, name, volume, .. } = screen(&e, &audible()) else { panic!() };
         assert_eq!((name.as_str(), volume), ("Fire TV Stick 4K", 100));
-        let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.status.as_str(), r.tone, r.action)).collect();
-        assert_eq!(got, vec![("phone", "", Tone::Normal, RowAction::Switch), ("tab", "turned off", Tone::Normal, RowAction::Switch)]);
+        let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.status.as_str(), r.action)).collect();
+        assert_eq!(got, vec![("phone", "", RowAction::Switch), ("tab", "turned off", RowAction::Switch)]);
     }
 
     #[test]

@@ -8,7 +8,6 @@ fn row(id: &str, name: &str, off: bool, playing: bool) -> Row {
         id: id.into(),
         name: name.into(),
         status: if off { "turned off" } else { "" }.into(),
-        tone: Tone::Normal,
         action: if playing { RowAction::Switch } else { RowAction::Connect },
     }
 }
