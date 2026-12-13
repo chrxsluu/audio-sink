@@ -6,6 +6,15 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 
 ## [Unreleased]
 
+- bugfix: when audio-sink can't reach the last device at startup (for example the TV is off), it waits quietly for the device instead of showing "reconnecting" for about a minute.
+- bugfix: no reconnect attempts run while Bluetooth is turned off.
+- bugfix: dragging the volume slider saves the setting at most once a second instead of on every frame. The final value is always kept.
+- bugfix: quitting while a device plays through a chosen output releases Windows' own copy of the sound at its saved volume and writes settings before exiting.
+- bugfix: opening audio-sink while it is already running brings its popup to the front with keyboard focus.
+- bugfix: a device renamed in Windows shows its new name without reconnecting.
+- bugfix: a mono playback device hears both channels mixed together instead of only the left one.
+- bugfix: converting between sample rates no longer dulls the treble: flat to 15 kHz (it lost about 2 dB there before), for about 0.7 ms more delay.
+- bugfix: on Windows default, changing the Windows default playback device keeps that device's audio-sink volume instead of jumping to full volume.
 - feat: audio-sink has its own icon, "the sink": a speaker receiving sound waves, in the app's black-and-white dithered style. It shows on the exe, in the Start menu, Task Manager and Alt+Tab, and the tray icon uses the same mark.
 
 ## [0.2.4] - 2026-12-13

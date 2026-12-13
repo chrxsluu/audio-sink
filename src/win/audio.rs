@@ -15,11 +15,13 @@ const CAPTURE_PREFIX: &str = "{0.0.1.00000000}.";
 struct Binding {
     capture_id: String,
     guid: String,
+    sessions: usize,
     meter: Option<IAudioMeterInformation>,
 }
 
 pub struct Audio {
     bindings: HashMap<String, Binding>,
+    new_session: bool,
 }
 
 impl Audio {
@@ -27,7 +29,7 @@ impl Audio {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
-        Audio { bindings: HashMap::new() }
+        Audio { bindings: HashMap::new(), new_session: false }
     }
 
     pub fn sample(&mut self, device_id: &str) -> Sample {
@@ -66,8 +68,15 @@ impl Audio {
             sample.session_found = true;
             sample.session_muted = muted;
         }
+        let binding = self.bindings.get_mut(device_id).unwrap();
+        self.new_session |= states.len() > binding.sessions;
+        binding.sessions = states.len();
         self.bindings.get_mut(device_id).unwrap().meter = meter;
         sample
+    }
+
+    pub fn take_new_session(&mut self) -> bool {
+        std::mem::take(&mut self.new_session)
     }
 
     pub fn capture_id(&self, device_id: &str) -> Option<String> {
@@ -177,7 +186,7 @@ fn discover(enumerator: &IMMDeviceEnumerator, device: &str) -> Option<Binding> {
             let capture_id = format!("{CAPTURE_PREFIX}{guid}");
             let Ok(capture) = (unsafe { enumerator.GetDevice(&HSTRING::from(capture_id.as_str())) }) else { continue };
             if is_endpoint_of_device(&capture, device) {
-                return Some(Binding { capture_id, guid: guid.to_string(), meter: None });
+                return Some(Binding { capture_id, guid: guid.to_string(), sessions: 0, meter: None });
             }
         }
     }

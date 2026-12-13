@@ -8,7 +8,7 @@ use windows::Media::Audio::{
     AudioPlaybackConnection, AudioPlaybackConnectionOpenResult, AudioPlaybackConnectionOpenResultStatus,
     AudioPlaybackConnectionState,
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, Interface};
 
 pub struct Bluetooth {
     emit: Emit,
@@ -108,10 +108,22 @@ fn watch_devices(emit: Emit) -> Option<DeviceWatcher> {
     let selector = AudioPlaybackConnection::GetDeviceSelector().ok()?;
     let watcher = DeviceInformation::CreateWatcherAqsFilter(&selector).ok()?;
     let added = emit.clone();
+    let renamed = emit.clone();
     watcher
         .Added(&TypedEventHandler::new(move |_, info: windows::core::Ref<DeviceInformation>| {
             if let Some(info) = info.as_ref() {
                 added(Input::DeviceAdded { id: info.Id()?.to_string_lossy(), name: info.Name()?.to_string_lossy() });
+            }
+            Ok(())
+        }))
+        .ok()?;
+    watcher
+        .Updated(&TypedEventHandler::new(move |_, update: windows::core::Ref<DeviceInformationUpdate>| {
+            if let Some(update) = update.as_ref()
+                && let Ok(value) = update.Properties()?.Lookup(&HSTRING::from("System.ItemNameDisplay"))
+                && let Ok(name) = value.cast::<windows::Foundation::IPropertyValue>().and_then(|v| v.GetString())
+            {
+                renamed(Input::DeviceRenamed { id: update.Id()?.to_string_lossy(), name: name.to_string_lossy() });
             }
             Ok(())
         }))

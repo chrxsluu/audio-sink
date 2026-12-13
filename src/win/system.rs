@@ -13,7 +13,9 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{
     CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, SetEvent, WaitForSingleObject,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND};
+use windows::Win32::UI::WindowsAndMessaging::{
+    ASFW_ANY, AllowSetForegroundWindow, DEVICE_NOTIFY_CALLBACK, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND,
+};
 use windows::core::{HSTRING, w};
 
 const LOG_LIMIT: u64 = 1024 * 1024;
@@ -27,6 +29,7 @@ pub fn single_instance() -> Option<Instance> {
     let mutex = unsafe { CreateMutexW(None, true, w!("Local\\audio-sink")) }.ok()?;
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         if let Ok(event) = unsafe { OpenEventW(EVENT_MODIFY_STATE, false, w!("Local\\audio-sink-show")) } {
+            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
             let _ = unsafe { SetEvent(event) };
         }
         return None;

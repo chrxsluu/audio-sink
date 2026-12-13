@@ -376,6 +376,9 @@ impl Worker {
         let Some(id) = self.tracker.id().map(str::to_string) else { return crate::recovery::SAMPLE_INTERVAL };
         self.refresh_outputs();
         self.sample = self.audio.sample(&id);
+        if self.audio.take_new_session() {
+            self.volume_applied = false;
+        }
         let relaying = self.relaying(&id);
         if let Some((_, relay)) = self.relay.as_ref().filter(|_| relaying) {
             self.sample.peak = relay.take_peak();

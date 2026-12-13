@@ -1,8 +1,9 @@
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
-use rubato::{Adjustable, Async, FixedAsync, PolynomialDegree, Resampler};
+use rubato::{Adjustable, Async, FixedAsync, Resampler, SincInterpolationParameters, WindowFunction};
 use std::collections::VecDeque;
 
 const CHUNK: usize = 64;
+const SINC_LEN: usize = 64;
 const MAX_NUDGE: f64 = 0.005;
 const KP: f64 = 0.01;
 const KI: f64 = 0.00001;
@@ -35,7 +36,7 @@ pub struct Pipe {
 impl Pipe {
     pub fn new(in_rate: u32, in_channels: u16, out_rate: u32, out_channels: u16, target_frames: usize) -> Pipe {
         let ratio = out_rate as f64 / in_rate as f64;
-        let resampler = Async::<f32>::new_poly(ratio, 1.0 + 2.0 * MAX_NUDGE, PolynomialDegree::Cubic, CHUNK, 2, FixedAsync::Input)
+        let resampler = Async::<f32>::new_sinc(ratio, 1.0 + 2.0 * MAX_NUDGE, &SincInterpolationParameters::new(SINC_LEN, WindowFunction::BlackmanHarris2), CHUNK, 2, FixedAsync::Input)
             .expect("valid resampler parameters");
         let scratch = vec![0.0; resampler.output_frames_max() * 2];
         Pipe {
@@ -111,8 +112,10 @@ impl Pipe {
                 (0.0, 0.0)
             };
             frame.fill(0.0);
-            frame[0] = l;
-            if self.out_channels > 1 {
+            if self.out_channels == 1 {
+                frame[0] = (l + r) / 2.0;
+            } else {
+                frame[0] = l;
                 frame[1] = r;
             }
         }
@@ -145,7 +148,7 @@ mod tests {
             .collect()
     }
 
-    fn run(pipe: &mut Pipe, in_rate: u32, in_ch: u16, in_chunk: usize, out_ch: u16, out_chunk: usize, seconds: f32) -> Vec<f32> {
+    fn run(pipe: &mut Pipe, in_rate: u32, in_ch: u16, in_chunk: usize, out_ch: u16, out_chunk: usize, seconds: f32, hz: f32) -> Vec<f32> {
         let mut out = vec![];
         let (mut fed, mut t_in, mut t_out) = (0usize, 0f64, 0f64);
         let out_rate = 48_000f64;
@@ -153,7 +156,7 @@ mod tests {
         for _ in 0..total {
             t_out += out_chunk as f64 / out_rate;
             while t_in < t_out {
-                pipe.push(&tone(in_rate, in_ch, in_chunk, fed, 440.0));
+                pipe.push(&tone(in_rate, in_ch, in_chunk, fed, hz));
                 fed += in_chunk;
                 t_in += in_chunk as f64 / in_rate as f64;
             }
@@ -172,7 +175,7 @@ mod tests {
     #[test]
     fn same_rate_preserves_a_tone() {
         let mut p = Pipe::new(48_000, 2, 48_000, 2, 256);
-        let out = run(&mut p, 48_000, 2, 128, 2, 128, 2.0);
+        let out = run(&mut p, 48_000, 2, 128, 2, 128, 2.0, 440.0);
         let second = &out[out.len() / 2..];
         let c = crossings(second, 2) as f32;
         assert!((c - 440.0).abs() < 440.0 * 0.01, "{c}");
@@ -183,16 +186,41 @@ mod tests {
     #[test]
     fn mono_input_fills_both_channels() {
         let mut p = Pipe::new(48_000, 1, 48_000, 2, 256);
-        let out = run(&mut p, 48_000, 1, 128, 2, 128, 1.0);
+        let out = run(&mut p, 48_000, 1, 128, 2, 128, 1.0, 440.0);
         let tail = &out[out.len() / 2..];
         assert!(tail.chunks(2).all(|f| (f[0] - f[1]).abs() < 1e-6));
         assert!(tail.iter().any(|v| v.abs() > 0.4));
     }
 
     #[test]
+    fn rate_conversion_keeps_the_treble() {
+        let mut p = Pipe::new(44_100, 2, 48_000, 2, 480);
+        let out = run(&mut p, 44_100, 2, 441, 2, 480, 3.0, 15_000.0);
+        let tail = &out[out.len() / 2..];
+        let rms = (tail.iter().map(|v| v * v).sum::<f32>() / tail.len() as f32).sqrt();
+        let db = 20.0 * (rms / (0.5 / 2f32.sqrt())).log10();
+        assert!(db.abs() < 0.5, "{db:.2} dB at 15 kHz");
+    }
+
+    #[test]
+    fn a_mono_device_hears_both_channels() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 1, 256);
+        let right_only: Vec<f32> = tone(48_000, 2, 48_000, 0, 440.0).chunks(2).flat_map(|f| [0.0, f[1]]).collect();
+        let mut out = vec![];
+        for chunk in right_only.chunks(256) {
+            p.push(chunk);
+            let mut buf = vec![0.0; 128];
+            p.pull(&mut buf);
+            out.extend(buf);
+        }
+        let peak = out[out.len() / 2..].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((peak - 0.25).abs() < 0.03, "{peak}");
+    }
+
+    #[test]
     fn extra_output_channels_are_silent() {
         let mut p = Pipe::new(48_000, 2, 48_000, 6, 256);
-        let out = run(&mut p, 48_000, 2, 128, 6, 128, 1.0);
+        let out = run(&mut p, 48_000, 2, 128, 6, 128, 1.0, 440.0);
         let tail = &out[out.len() / 2..];
         assert!(tail.chunks(6).all(|f| f[2..].iter().all(|v| *v == 0.0)));
         assert!(tail.chunks(6).any(|f| f[0].abs() > 0.4));
@@ -201,7 +229,7 @@ mod tests {
     #[test]
     fn resampling_keeps_pitch() {
         let mut p = Pipe::new(44_100, 2, 48_000, 2, 256);
-        let out = run(&mut p, 44_100, 2, 441, 2, 480, 3.0);
+        let out = run(&mut p, 44_100, 2, 441, 2, 480, 3.0, 440.0);
         let last_second = &out[out.len() * 2 / 3..];
         let c = crossings(last_second, 2) as f32;
         assert!((c - 440.0).abs() < 440.0 * 0.01, "{c}");

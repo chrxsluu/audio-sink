@@ -574,3 +574,36 @@ fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
     focus_ring(ui, &response);
     response.clicked()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::{OutputDevice, output_view};
+    use egui::{Event, Modifiers, RawInput};
+
+    fn press(key: Key) -> Vec<Event> {
+        [true, false]
+            .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
+            .to_vec()
+    }
+
+    #[test]
+    fn arrow_keys_walk_the_output_list() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let outputs = [("spk", "Speakers"), ("hp", "Headphones")].map(|(id, name)| OutputDevice { id: id.into(), name: name.into() });
+        let view = output_view(None, &outputs, "Speakers");
+        let mut popup = Popup::default();
+        popup.open_output_list();
+        let mut picked = None;
+        for events in [vec![], press(Key::Tab), press(Key::ArrowDown), press(Key::ArrowDown), press(Key::Enter), vec![]] {
+            let mut frame = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+                if let Some(choice) = popup.output_picker(ui, "TV", &view) {
+                    picked = Some(choice);
+                }
+            });
+            frame.textures_delta.clear();
+        }
+        assert_eq!(picked, Some(view.choices[1].choice.clone()));
+    }
+}

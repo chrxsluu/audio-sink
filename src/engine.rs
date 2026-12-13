@@ -14,6 +14,7 @@ pub enum Input {
     DeviceRemoved { id: String },
     Opened { id: String },
     OpenFailed { id: String },
+    DeviceRenamed { id: String, name: String },
     Closed { id: String },
     Switch { id: String },
     Connect { id: String },
@@ -116,6 +117,13 @@ impl Engine {
                     self.open(&id, &mut fx);
                 } else {
                     self.listen_all(&mut fx);
+                }
+            }
+            Input::DeviceRenamed { id, name } => {
+                if let Some(present) = self.present.get_mut(&id).filter(|n| **n != name) {
+                    present.clone_from(&name);
+                    self.settings.devices.entry(id).or_default().name = name;
+                    fx.push(Effect::Save);
                 }
             }
             Input::DeviceRemoved { id } => {
@@ -521,6 +529,17 @@ mod tests {
         assert!(t.e.step(Input::Tick, base + Duration::from_millis(1_100)).contains(&Effect::Save));
         assert_eq!(t.e.settings().devices["fire"].volume, 69);
         assert!(!t.e.step(Input::Tick, base + Duration::from_millis(2_200)).contains(&Effect::Save));
+    }
+
+    #[test]
+    fn a_renamed_device_keeps_its_connection_and_shows_the_new_name() {
+        let mut t = T::new();
+        t.playing_fire();
+        let fx = t.go(Input::DeviceRenamed { id: id("fire"), name: id("Living Room TV") });
+        assert_eq!(fx, vec![Effect::Save]);
+        assert_eq!(t.e.settings().devices["fire"].name, "Living Room TV");
+        assert!(t.e.devices().any(|(d, name, _)| d == "fire" && name == "Living Room TV"));
+        assert_eq!(t.e.playing(), Some("fire"));
     }
 
     #[test]
