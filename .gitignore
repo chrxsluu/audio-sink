@@ -1,0 +1,4 @@
+.superpowers/
+.impeccable/mocks/
+.impeccable/hook.cache.json
+/target
