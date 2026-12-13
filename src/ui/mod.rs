@@ -16,6 +16,7 @@ pub enum UiCommand {
     Connect(String),
     TurnOff(String),
     SetVolume(String, u8),
+    SetOutput(String, Option<crate::settings::OutputChoice>),
     RestartAudio,
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
     OpenBluetoothSettings,
