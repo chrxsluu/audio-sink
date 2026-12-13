@@ -133,6 +133,12 @@ impl Recovery {
         self.silence_kicks
     }
 
+    pub fn restarting(&self) -> Option<u8> {
+        let kicking = self.kick_reason() == Some(KickReason::Silence);
+        let waiting = self.awaiting_recovery && self.silence_kicks > 0 && !self.exhausted();
+        (kicking || waiting).then_some(self.silence_kicks)
+    }
+
     pub fn exhausted(&self) -> bool {
         self.exhausted && self.was_streaming
     }
@@ -232,6 +238,34 @@ impl Recovery {
             return idle;
         }
         self.begin_kick(now, KickReason::Silence)
+    }
+}
+
+#[derive(Default)]
+pub struct Tracker {
+    current: Option<(String, Recovery)>,
+}
+
+impl Tracker {
+    pub fn follow(&mut self, playing: Option<&str>) -> Option<String> {
+        if self.current.as_ref().map(|(id, _)| id.as_str()) == playing {
+            return None;
+        }
+        let left = self.current.take().filter(|(_, r)| r.phase() == Phase::KickMuted).map(|(id, _)| id);
+        self.current = playing.map(|id| (id.to_string(), Recovery::new()));
+        left
+    }
+
+    pub fn id(&self) -> Option<&str> {
+        self.current.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    pub fn recovery_mut(&mut self) -> Option<&mut Recovery> {
+        self.current.as_mut().map(|(_, r)| r)
+    }
+
+    pub fn recovery(&self) -> Option<&Recovery> {
+        self.current.as_ref().map(|(_, r)| r)
     }
 }
 
@@ -443,6 +477,68 @@ mod tests {
         for _ in 0..20 {
             assert_eq!(h.step(unknown).action, Action::None);
         }
+    }
+
+    #[test]
+    fn restarting_holds_between_silence_kicks() {
+        let mut h = Harness::new();
+        h.skip_connect_kick();
+        h.end_episode();
+        for _ in 0..3 {
+            h.step(STALLED);
+        }
+        assert_eq!(h.r.restarting(), Some(1));
+        h.finish_kick(STALLED);
+        for _ in 0..2 {
+            h.step(STALLED);
+            assert_eq!(h.r.restarting(), Some(1));
+        }
+        h.step(PLAYING);
+        assert_eq!(h.r.restarting(), None);
+    }
+
+    #[test]
+    fn connect_kick_then_silence_kicks_then_exhausted() {
+        let mut h = Harness::new();
+        let mut reasons = vec![];
+        let mut exhausted = 0;
+        for _ in 0..120 {
+            let d = h.step(STALLED);
+            if let Some(r) = started(&d) {
+                reasons.push(r);
+            }
+            if d.event == Event::Exhausted {
+                exhausted += 1;
+            }
+        }
+        assert_eq!(reasons, vec![KickReason::Connected, KickReason::Silence, KickReason::Silence, KickReason::Silence]);
+        assert_eq!(exhausted, 1);
+    }
+
+    #[test]
+    fn tracker_keeps_recovery_when_playing_device_is_unchanged() {
+        let mut t = Tracker::default();
+        assert_eq!(t.follow(Some("fire")), None);
+        let now = Instant::now();
+        let r = t.recovery_mut().unwrap();
+        r.step(&PLAYING, now, false, true);
+        r.step(&PLAYING, now + SAMPLE_INTERVAL, true, true);
+        assert_eq!(t.follow(Some("fire")), None);
+        assert_eq!(t.recovery_mut().unwrap().phase(), Phase::KickMuted);
+    }
+
+    #[test]
+    fn tracker_reports_a_device_left_muted() {
+        let mut t = Tracker::default();
+        t.follow(Some("fire"));
+        let now = Instant::now();
+        let r = t.recovery_mut().unwrap();
+        r.step(&PLAYING, now, false, true);
+        assert_eq!(r.step(&PLAYING, now + SAMPLE_INTERVAL, true, true).action, Action::Mute);
+        assert_eq!(t.follow(Some("phone")), Some("fire".to_string()));
+        assert_eq!(t.id(), Some("phone"));
+        assert_eq!(t.follow(None), None);
+        assert_eq!(t.id(), None);
     }
 
     #[test]

@@ -37,6 +37,11 @@ mod windows_main {
                     Show::Settings => self.popup.open_settings(),
                 }
             }
+            let ctx = ui.ctx().clone();
+            if ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                popup::hide(self.hwnd);
+            }
             let snapshot = self.snapshot.lock().unwrap().clone();
             let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, VERSION));
             let mut hide = false;

@@ -1,5 +1,5 @@
 use crate::engine::{Effect, Engine, Input};
-use crate::recovery::{Action, KickReason, Recovery, Sample};
+use crate::recovery::{Action, KickReason, Sample, Tracker};
 use crate::settings::{self, Settings};
 use crate::tray::TrayHandle;
 use crate::ui::UiCommand;
@@ -30,18 +30,14 @@ impl Snapshot {
     }
 }
 
-struct Watch {
-    id: String,
-    recovery: Recovery,
-    sample: Sample,
-    volume_applied: bool,
-}
-
 struct Worker {
     engine: Engine,
     bluetooth: Bluetooth,
     audio: Audio,
-    watch: Option<Watch>,
+    tracker: Tracker,
+    sample: Sample,
+    volume_applied: bool,
+    radio_checked: Instant,
     manual: bool,
     path: std::path::PathBuf,
     snapshot: Arc<Mutex<Snapshot>>,
@@ -71,7 +67,10 @@ pub fn spawn_engine(
             engine: Engine::new(settings),
             bluetooth,
             audio,
-            watch: None,
+            tracker: Tracker::default(),
+            sample: Sample::default(),
+            volume_applied: false,
+            radio_checked: Instant::now(),
             manual: false,
             path: settings::data_dir().join("settings.json"),
             snapshot,
@@ -103,17 +102,26 @@ pub fn spawn_engine(
 
 impl Worker {
     fn input(&mut self, input: Input) {
-        system::log(&format!("in  {input:?}"));
-        if let Input::Opened { id } = &input
-            && self.watch.as_ref().is_none_or(|w| &w.id != id)
-        {
-            self.watch = Some(Watch { id: id.clone(), recovery: Recovery::new(), sample: Sample::default(), volume_applied: false });
+        if input != Input::Tick {
+            system::log(&format!("in  {input:?}"));
+        }
+        if input == Input::Resume {
+            self.bluetooth.recheck_radio();
         }
         for effect in self.engine.step(input, Instant::now()) {
             self.apply(&effect);
         }
-        if self.watch.as_ref().is_some_and(|w| Some(w.id.as_str()) != self.engine.playing()) {
-            self.watch = None;
+        self.follow_playing();
+    }
+
+    fn follow_playing(&mut self) {
+        let before = self.tracker.id().map(str::to_string);
+        if let Some(left) = self.tracker.follow(self.engine.playing()) {
+            self.audio.set_mute(&left, false);
+        }
+        if self.tracker.id().map(str::to_string) != before {
+            self.sample = Sample::default();
+            self.volume_applied = false;
         }
     }
 
@@ -123,8 +131,8 @@ impl Worker {
             Effect::Listen { .. } | Effect::Open { .. } | Effect::Close { .. } => self.bluetooth.apply(effect),
             Effect::ApplyVolume { id, volume } => {
                 let ok = self.audio.set_volume(id, *volume);
-                if let Some(w) = self.watch.as_mut().filter(|w| &w.id == id) {
-                    w.volume_applied = ok;
+                if self.engine.playing() == Some(id.as_str()) {
+                    self.volume_applied = ok;
                 }
             }
             Effect::Save => {
@@ -167,6 +175,7 @@ impl Worker {
                 for effect in self.engine.step(Input::Suspend, Instant::now()) {
                     self.apply(&effect);
                 }
+                self.follow_playing();
                 self.tray.remove();
                 std::process::exit(0);
             }
@@ -177,41 +186,43 @@ impl Worker {
     }
 
     fn sample(&mut self) -> Duration {
+        if !self.engine.radio_on() && self.radio_checked.elapsed() >= Duration::from_secs(10) {
+            self.radio_checked = Instant::now();
+            self.bluetooth.recheck_radio();
+        }
         let fix = self.engine.settings().fix_silence;
         let manual = std::mem::take(&mut self.manual);
-        let Some(w) = self.watch.as_mut() else { return crate::recovery::SAMPLE_INTERVAL };
-        w.sample = self.audio.sample(&w.id);
-        if !w.volume_applied && w.sample.session_found {
-            let volume = self.engine.settings().devices.get(&w.id).map_or(100, |d| d.volume);
-            w.volume_applied = self.audio.set_volume(&w.id, volume);
+        let Some(id) = self.tracker.id().map(str::to_string) else { return crate::recovery::SAMPLE_INTERVAL };
+        self.sample = self.audio.sample(&id);
+        if !self.volume_applied && self.sample.session_found {
+            let volume = self.engine.settings().devices.get(&id).map_or(100, |d| d.volume);
+            self.volume_applied = self.audio.set_volume(&id, volume);
         }
-        let decision = w.recovery.step(&w.sample, Instant::now(), manual, fix);
+        let Some(recovery) = self.tracker.recovery_mut() else { return crate::recovery::SAMPLE_INTERVAL };
+        let decision = recovery.step(&self.sample, Instant::now(), manual, fix);
         match decision.action {
             Action::Mute => {
-                self.audio.set_mute(&w.id, true);
+                self.audio.set_mute(&id, true);
             }
             Action::Unmute => {
-                self.audio.set_mute(&w.id, false);
+                self.audio.set_mute(&id, false);
             }
             Action::None => {}
         }
         if decision.event != crate::recovery::Event::None {
-            system::log(&format!("audio {:?} {:?}", decision.event, w.sample));
+            system::log(&format!("audio {:?} {:?}", decision.event, self.sample));
         }
         decision.next_wake
     }
 
     fn publish(&mut self) {
-        let audio = self.watch.as_ref().map_or_else(AudioState::default, |w| {
-            let reason = w.recovery.kick_reason();
-            AudioState {
-                peak: w.sample.peak,
-                is_streaming: w.sample.is_streaming,
-                heard_audio: w.recovery.heard_audio(),
-                restarting: (reason == Some(KickReason::Silence)).then(|| w.recovery.kicks()),
-                manual_restart: reason == Some(KickReason::Manual),
-                exhausted: w.recovery.exhausted(),
-            }
+        let audio = self.tracker.recovery().map_or_else(AudioState::default, |r| AudioState {
+            peak: self.sample.peak,
+            is_streaming: self.sample.is_streaming,
+            heard_audio: r.heard_audio(),
+            restarting: r.restarting(),
+            manual_restart: r.kick_reason() == Some(KickReason::Manual),
+            exhausted: r.exhausted(),
         });
         let snapshot = Snapshot {
             screen: view::screen(&self.engine, &audio),

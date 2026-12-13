@@ -42,19 +42,24 @@ impl Default for DeviceSettings {
 }
 
 pub fn load(path: &Path) -> Settings {
-    let Ok(bytes) = std::fs::read(path) else { return Settings::default() };
-    match serde_json::from_slice(&bytes) {
-        Ok(s) => s,
-        Err(_) => {
-            let _ = std::fs::rename(path, path.with_extension("json.bad"));
-            Settings::default()
-        }
-    }
+    let parsed = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).ok(),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Settings::default(),
+        Err(_) => None,
+    };
+    parsed.unwrap_or_else(|| {
+        let _ = std::fs::rename(path, path.with_extension("json.bad"));
+        Settings::default()
+    })
 }
 
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
+    let mut file = std::fs::File::create(&tmp)?;
+    file.write_all(&serde_json::to_vec_pretty(s)?)?;
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(tmp, path)
 }
 
@@ -114,6 +119,20 @@ mod tests {
         let s = load(&path);
         assert!(!s.fix_silence);
         assert!(s.start_with_windows && s.allow_incoming && s.reconnect);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_file_is_moved_aside_not_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = temp_dir("unreadable");
+        let path = dir.join("settings.json");
+        fs::write(&path, "{\"fix_silence\":false}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(load(&path), Settings::default());
+        let bad = dir.join("settings.json.bad");
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read_to_string(bad).unwrap(), "{\"fix_silence\":false}");
     }
 
     #[test]

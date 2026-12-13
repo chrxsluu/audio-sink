@@ -124,6 +124,8 @@ impl Engine {
             Input::Opened { id } => self.opened(id, &mut fx),
             Input::OpenFailed { id } => {
                 self.conns.remove(&id);
+                self.requested_close.insert(id.clone());
+                fx.push(Effect::Close { id: id.clone() });
                 if self.switching_to(&id) {
                     self.switch_from = None;
                     self.activity = Activity::Playing;
@@ -357,7 +359,9 @@ impl Engine {
             if let Some(from) = self.switch_from.take() {
                 self.close(&from, fx);
             }
-        } else if self.playing.as_ref().is_some_and(|p| *p != id) {
+        } else if self.playing.as_deref() == Some(id.as_str()) {
+            return;
+        } else if self.playing.is_some() || self.blocked(&id) {
             self.conns.remove(&id);
             self.requested_close.insert(id.clone());
             fx.push(Effect::Close { id });
@@ -503,7 +507,7 @@ mod tests {
         t.playing_fire();
         t.go(Input::Switch { id: id("phone") });
         let fx = t.go(Input::OpenFailed { id: id("phone") });
-        assert!(!fx.contains(&close("fire")), "{fx:?}");
+        assert!(!fx.contains(&close("fire")) && fx.contains(&close("phone")), "{fx:?}");
         assert_eq!(t.e.playing(), Some("fire"));
         assert_eq!(t.e.activity(), &Activity::Playing);
     }
@@ -604,6 +608,33 @@ mod tests {
         assert_eq!(t.go(Input::Closed { id: id("fire") }), vec![]);
         let fx = t.go(Input::Radio { on: true });
         assert!(fx.contains(&open("fire")) && fx.contains(&listen("phone")), "{fx:?}");
+    }
+
+    #[test]
+    fn failed_open_closes_the_connection() {
+        let mut t = T::with(settings_with(|s| s.allow_incoming = false));
+        t.go(Input::Startup);
+        t.go(Input::Connect { id: id("phone") });
+        assert!(t.go(Input::OpenFailed { id: id("phone") }).contains(&close("phone")));
+    }
+
+    #[test]
+    fn blocked_device_opening_is_refused() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        t.go(Input::TurnOff { id: id("tab") });
+        assert_eq!(t.go(Input::Opened { id: id("tab") }), vec![close("tab")]);
+        assert_eq!(t.e.playing(), None);
+    }
+
+    #[test]
+    fn duplicate_opened_is_ignored_even_mid_switch() {
+        let mut t = T::new();
+        t.playing_fire();
+        assert_eq!(t.go(Input::Opened { id: id("fire") }), vec![]);
+        t.go(Input::Switch { id: id("phone") });
+        assert_eq!(t.go(Input::Opened { id: id("fire") }), vec![]);
+        assert_eq!(t.e.activity(), &Activity::Switching { to: id("phone") });
     }
 
     #[test]

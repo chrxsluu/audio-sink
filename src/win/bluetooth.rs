@@ -12,16 +12,25 @@ use windows::core::HSTRING;
 
 pub struct Bluetooth {
     emit: Emit,
-    conns: HashMap<String, AudioPlaybackConnection>,
+    conns: HashMap<String, (AudioPlaybackConnection, i64)>,
     _watcher: Option<DeviceWatcher>,
-    _radio: Option<Radio>,
+    radio: Option<Radio>,
+}
+
+fn close(conn: &(AudioPlaybackConnection, i64)) {
+    let _ = conn.0.RemoveStateChanged(conn.1);
+    let _ = conn.0.Close();
 }
 
 impl Bluetooth {
     pub fn start(emit: Emit) -> Bluetooth {
         let watcher = watch_devices(emit.clone());
         let radio = watch_radio(emit.clone());
-        Bluetooth { emit, conns: HashMap::new(), _watcher: watcher, _radio: radio }
+        Bluetooth { emit, conns: HashMap::new(), _watcher: watcher, radio }
+    }
+
+    pub fn recheck_radio(&mut self) {
+        self.radio = watch_radio(self.emit.clone());
     }
 
     pub fn apply(&mut self, effect: &Effect) {
@@ -34,7 +43,7 @@ impl Bluetooth {
             Effect::Open { id } => self.open(id),
             Effect::Close { id } => {
                 if let Some(c) = self.conns.remove(id) {
-                    let _ = c.Close();
+                    close(&c);
                 }
             }
             _ => {}
@@ -43,16 +52,17 @@ impl Bluetooth {
 
     fn connection(&mut self, id: &str) -> Option<AudioPlaybackConnection> {
         if let Some(c) = self.conns.get(id) {
-            if c.State().is_ok_and(|s| s != AudioPlaybackConnectionState::Closed) {
-                return Some(c.clone());
+            if c.0.State().is_ok_and(|s| s != AudioPlaybackConnectionState::Closed) {
+                return Some(c.0.clone());
             }
-            let _ = c.Close();
-            self.conns.remove(id);
+            if let Some(c) = self.conns.remove(id) {
+                close(&c);
+            }
         }
         let conn = AudioPlaybackConnection::TryCreateFromId(&HSTRING::from(id)).ok()?;
         let emit = self.emit.clone();
         let key = id.to_string();
-        let _ = conn.StateChanged(&TypedEventHandler::new(move |sender: windows::core::Ref<AudioPlaybackConnection>, _| {
+        let token = conn.StateChanged(&TypedEventHandler::new(move |sender: windows::core::Ref<AudioPlaybackConnection>, _| {
             if let Some(c) = sender.as_ref() {
                 match c.State()? {
                     AudioPlaybackConnectionState::Opened => emit(Input::Opened { id: key.clone() }),
@@ -62,7 +72,7 @@ impl Bluetooth {
             }
             Ok(())
         }));
-        self.conns.insert(id.to_string(), conn.clone());
+        self.conns.insert(id.to_string(), (conn.clone(), token.unwrap_or_default()));
         Some(conn)
     }
 

@@ -211,7 +211,7 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let size = GetSystemMetrics(SM_CXSMICON).max(16) as usize;
         let ink = if light_taskbar() { [0, 0, 0] } else { [255, 255, 255] };
-        let mask = vec![0u8; size * size / 8 + size];
+        let mask = vec![0u8; size * size];
         let icons = [TrayState::Idle, TrayState::Playing, TrayState::Progress, TrayState::Problem].map(|st| {
             let bgra = icon_rgba(st, size, ink);
             CreateIcon(Some(instance.into()), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
