@@ -14,6 +14,8 @@ use theme::{AMBER, BG, INK, MUTE, PAD, PAPER, RED};
 pub struct SpeakerState {
     pub on: bool,
     pub finishing: bool,
+    pub pending: bool,
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -331,12 +333,16 @@ impl Popup {
             });
         }
         let mut on = speaker.on;
-        let hint = if speaker.finishing {
-            "Turn Bluetooth off and on, or restart, to finish."
+        let hint = if speaker.pending {
+            "Waiting for admin approval…"
+        } else if speaker.failed {
+            "Not changed: Windows didn't give admin rights."
+        } else if speaker.finishing {
+            "Restart the PC to finish."
         } else {
             "Lets TVs and streaming sticks that only list speakers find this PC. Asks for admin rights."
         };
-        if checkbox(ui, &mut on, "Show this PC as a speaker", hint) {
+        if checkbox(ui, &mut on, "Show this PC as a speaker", hint) && !speaker.pending {
             cmds.push(UiCommand::SetSpeakerClass(on));
         }
         ui.add_space(14.0);
@@ -670,9 +676,34 @@ mod tests {
         let ctx = setup();
         let mut popup = Popup::default();
         popup.open_settings();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, SpeakerState { on: true, finishing: true }, vec![]);
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, SpeakerState { on: true, finishing: true, ..SpeakerState::default() }, vec![]);
         let option = node(&tree, "Show this PC as a speaker").expect("option");
-        assert_eq!(option.description(), Some("Turn Bluetooth off and on, or restart, to finish."));
+        assert_eq!(option.description(), Some("Restart the PC to finish."));
+    }
+
+    #[test]
+    fn while_waiting_for_admin_approval_clicks_do_nothing() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let waiting = SpeakerState { pending: true, ..SpeakerState::default() };
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, vec![]);
+        assert_eq!(node(&tree, "Show this PC as a speaker").and_then(|n| n.description()), Some("Waiting for admin approval…"));
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, click(&tree, "Show this PC as a speaker"));
+        assert!(!cmds.iter().any(|c| matches!(c, UiCommand::SetSpeakerClass(_))), "{cmds:?}");
+    }
+
+    #[test]
+    fn a_refused_change_says_so() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let refused = SpeakerState { failed: true, ..SpeakerState::default() };
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, refused, vec![]);
+        assert_eq!(
+            node(&tree, "Show this PC as a speaker").and_then(|n| n.description()),
+            Some("Not changed: Windows didn't give admin rights.")
+        );
     }
 
     #[test]

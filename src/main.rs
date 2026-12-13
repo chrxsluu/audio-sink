@@ -115,7 +115,7 @@ mod windows_main {
     }
 
     pub fn main() -> eframe::Result {
-        let args: Vec<String> = std::env::args().skip(1).collect();
+        let args: Vec<String> = std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).collect();
         if let Some(target) = audio_sink::speaker_class::parse_helper_args(&args) {
             std::process::exit(if audio_sink::win::bt_class::write(target) { 0 } else { 1 });
         }

@@ -84,7 +84,7 @@ pub fn spawn_engine(
         let bluetooth = Bluetooth::start(emitter(tx.clone()));
         let mut w = Worker {
             tx,
-            speaker: SpeakerState { on: is_speaker(bt_class::read()), finishing: false },
+            speaker: SpeakerState { on: is_speaker(bt_class::read()), ..SpeakerState::default() },
             engine: Engine::new(settings),
             bluetooth,
             audio,
@@ -340,7 +340,9 @@ impl Worker {
                 self.relay_failed = None;
                 return true;
             }
+            UiCommand::SetSpeakerClass(_) if self.speaker.pending => return false,
             UiCommand::SetSpeakerClass(on) => {
+                self.speaker = SpeakerState { pending: true, ..self.speaker };
                 let previous = bt_class::read();
                 let target = if on { SPEAKER } else { self.engine.settings().bluetooth_class_backup.unwrap_or_default() };
                 let tx = self.tx.clone();
@@ -446,6 +448,7 @@ impl Worker {
 
     fn speaker_class_done(&mut self, on: bool, changed: bool, previous: ClassValues) {
         system::log(&format!("bluetooth class {}: {}", if on { "set to speaker" } else { "restored" }, if changed { "done" } else { "not changed" }));
+        self.speaker = SpeakerState { pending: false, failed: !changed, ..self.speaker };
         if !changed {
             return;
         }
@@ -453,7 +456,7 @@ impl Worker {
         for effect in self.engine.step(Input::SetBluetoothClassBackup(backup), Instant::now()) {
             self.apply(&effect);
         }
-        self.speaker = SpeakerState { on: is_speaker(bt_class::read()), finishing: true };
+        self.speaker = SpeakerState { on: is_speaker(bt_class::read()), finishing: true, ..SpeakerState::default() };
         if on {
             system::open_url("ms-settings:bluetooth");
         }
