@@ -23,6 +23,13 @@ pub fn gear(painter: &Painter, rect: Rect, color: Color32) {
     }
 }
 
+pub fn chevron_down(painter: &Painter, rect: Rect, color: Color32) {
+    let c = rect.center();
+    let s = Stroke::new(1.6, color);
+    painter.line_segment([pos2(c.x - 4.0, c.y - 2.0), pos2(c.x, c.y + 2.0)], s);
+    painter.line_segment([pos2(c.x, c.y + 2.0), pos2(c.x + 4.0, c.y - 2.0)], s);
+}
+
 pub fn back(painter: &Painter, rect: Rect, color: Color32) {
     let c = rect.center();
     let s = Stroke::new(1.6, color);

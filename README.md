@@ -31,6 +31,15 @@ Click the tray icon to open the popup:
 - **Turn off** disconnects the device and stops it from reconnecting on its own, even after a restart. Its row then says "turned off". Clicking **Connect** or **Switch** on that row turns it back on. While it's off, the device plays through its own speakers or whatever else it's connected to.
 - Other paired devices are listed underneath. **Switch** moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.
 
+### Choosing where a device plays
+
+Under the volume slider, **Output** sets where that device's sound comes out. Each device remembers its own choice.
+
+- **Windows default** plays through whatever Windows uses for sound. It adds no delay.
+- Pick a specific device, such as headphones, and audio-sink plays that device's sound there itself, leaving everything else on your PC where it was. This adds some delay, usually 10 to 25 ms depending on the devices, and the log shows the measured amount while the popup is open. If the device stops responding, the sound goes back to Windows default and the Output field says so; audio-sink tries the device again after 30 seconds, or right away when you press Restart audio.
+
+If the chosen device is unplugged, the sound moves to Windows default until it's back. The choice is kept.
+
 The band under the title is a loudness graph of the last few seconds, with the newest sound on the right. Taller means louder, and a flat dotted line means silence.
 
 Right-click the tray icon for **Open**, **Settings** and **Quit**.

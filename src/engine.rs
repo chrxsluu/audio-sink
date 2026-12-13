@@ -1,4 +1,4 @@
-use crate::settings::Settings;
+use crate::settings::{OutputChoice, Settings};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ pub enum Input {
     Connect { id: String },
     TurnOff { id: String },
     SetVolume { id: String, volume: u8 },
+    SetOutput { id: String, output: Option<OutputChoice> },
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
     Radio { on: bool },
     Suspend,
@@ -29,6 +30,7 @@ pub enum Effect {
     Listen { id: String },
     Open { id: String },
     Close { id: String },
+    ApplyOutput { id: String, output: Option<OutputChoice> },
     ApplyVolume { id: String, volume: u8 },
     Save,
     SetStartup { enabled: bool },
@@ -184,6 +186,13 @@ impl Engine {
                 self.settings.devices.entry(id.clone()).or_default().volume = volume;
                 if self.playing.as_deref() == Some(id.as_str()) {
                     fx.push(Effect::ApplyVolume { id, volume });
+                }
+                fx.push(Effect::Save);
+            }
+            Input::SetOutput { id, output } => {
+                self.settings.devices.entry(id.clone()).or_default().output = output.clone();
+                if self.playing.as_deref() == Some(id.as_str()) {
+                    fx.push(Effect::ApplyOutput { id, output });
                 }
                 fx.push(Effect::Save);
             }
@@ -380,7 +389,9 @@ impl Engine {
         for other in others {
             self.close(&other, fx);
         }
-        let volume = self.settings.devices.entry(id.clone()).or_default().volume;
+        let device = self.settings.devices.entry(id.clone()).or_default();
+        let (volume, output) = (device.volume, device.output.clone());
+        fx.push(Effect::ApplyOutput { id: id.clone(), output });
         fx.push(Effect::ApplyVolume { id, volume });
         fx.push(Effect::Save);
     }
@@ -389,7 +400,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::DeviceSettings;
+    use crate::settings::{DeviceSettings, OutputChoice};
 
     fn id(s: &str) -> String {
         s.to_string()
@@ -461,7 +472,7 @@ mod tests {
     fn startup_skips_blocked_last() {
         let mut t = T::with(settings_with(|s| {
             s.last_device = Some(id("fire"));
-            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: true, volume: 100 });
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: true, volume: 100, output: None });
         }));
         let fx = t.go(Input::Startup);
         assert!(!fx.contains(&open("fire")) && !fx.contains(&listen("fire")), "{fx:?}");
@@ -471,7 +482,7 @@ mod tests {
     #[test]
     fn opened_closes_other_listeners_and_applies_volume() {
         let mut t = T::with(settings_with(|s| {
-            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: false, volume: 70 });
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: false, volume: 70, output: None });
         }));
         t.go(Input::Startup);
         let fx = t.go(Input::Opened { id: id("fire") });
@@ -648,6 +659,37 @@ mod tests {
         t.go(Input::TurnOff { id: id("tab") });
         assert_eq!(t.go(Input::Connect { id: id("tab") }), vec![Effect::Save]);
         assert!(!t.e.settings().devices["tab"].blocked);
+    }
+
+    fn hp() -> Option<OutputChoice> {
+        Some(OutputChoice { id: id("hp"), name: id("Headphones") })
+    }
+
+    #[test]
+    fn opened_applies_saved_output() {
+        let mut t = T::with(settings_with(|s| {
+            s.devices.insert(id("fire"), DeviceSettings { name: id("TV"), blocked: false, volume: 70, output: hp() });
+        }));
+        t.go(Input::Startup);
+        let fx = t.go(Input::Opened { id: id("fire") });
+        let out = fx.iter().position(|f| *f == Effect::ApplyOutput { id: id("fire"), output: hp() }).expect("ApplyOutput");
+        let vol = fx.iter().position(|f| matches!(f, Effect::ApplyVolume { .. })).expect("ApplyVolume");
+        assert!(out < vol, "{fx:?}");
+        let mut u = T::new();
+        u.go(Input::Startup);
+        assert!(u.go(Input::Opened { id: id("phone") }).contains(&Effect::ApplyOutput { id: id("phone"), output: None }));
+    }
+
+    #[test]
+    fn set_output_applies_only_to_playing() {
+        let mut t = T::new();
+        t.playing_fire();
+        assert_eq!(
+            t.go(Input::SetOutput { id: id("fire"), output: hp() }),
+            vec![Effect::ApplyOutput { id: id("fire"), output: hp() }, Effect::Save]
+        );
+        assert_eq!(t.go(Input::SetOutput { id: id("phone"), output: hp() }), vec![Effect::Save]);
+        assert_eq!(t.e.settings().devices["phone"].output, hp());
     }
 
     #[test]

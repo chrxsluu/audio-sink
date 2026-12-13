@@ -1,0 +1,256 @@
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Adjustable, Async, FixedAsync, PolynomialDegree, Resampler};
+use std::collections::VecDeque;
+
+const CHUNK: usize = 64;
+const MAX_NUDGE: f64 = 0.005;
+const KP: f64 = 0.01;
+const KI: f64 = 0.00001;
+
+pub fn target_frames(capture_frames: usize, render_frames: usize) -> usize {
+    (capture_frames / 2 + render_frames * 3 / 2).max(2 * render_frames)
+}
+
+pub struct Pipe {
+    in_channels: usize,
+    out_channels: usize,
+    target: usize,
+    resampler: Async<f32>,
+    pending: Vec<f32>,
+    scratch: Vec<f32>,
+    queue: VecDeque<f32>,
+    smoothed: f64,
+    integral: f64,
+    primed: bool,
+}
+
+impl Pipe {
+    pub fn new(in_rate: u32, in_channels: u16, out_rate: u32, out_channels: u16, target_frames: usize) -> Pipe {
+        let ratio = out_rate as f64 / in_rate as f64;
+        let resampler = Async::<f32>::new_poly(ratio, 1.0 + 2.0 * MAX_NUDGE, PolynomialDegree::Cubic, CHUNK, 2, FixedAsync::Input)
+            .expect("valid resampler parameters");
+        let scratch = vec![0.0; resampler.output_frames_max() * 2];
+        Pipe {
+            in_channels: in_channels.max(1) as usize,
+            out_channels: out_channels.max(1) as usize,
+            target: target_frames.max(1),
+            resampler,
+            pending: Vec::new(),
+            scratch,
+            queue: VecDeque::new(),
+            smoothed: target_frames as f64,
+            integral: 0.0,
+            primed: false,
+        }
+    }
+
+    pub fn push(&mut self, interleaved: &[f32]) {
+        for frame in interleaved.chunks_exact(self.in_channels) {
+            let (l, r) = if self.in_channels == 1 { (frame[0], frame[0]) } else { (frame[0], frame[1]) };
+            self.pending.extend([l, r]);
+        }
+        let mut used = 0;
+        while (self.pending.len() - used) / 2 >= self.resampler.input_frames_next() {
+            let need = self.resampler.input_frames_next();
+            let input = InterleavedSlice::new(&self.pending[used..used + need * 2], 2, need).expect("input size");
+            let out_frames = self.scratch.len() / 2;
+            let mut output = InterleavedSlice::new_mut(&mut self.scratch, 2, out_frames).expect("output size");
+            let Ok((read, written)) = self.resampler.process_into_buffer(&input, &mut output, None) else { break };
+            used += read * 2;
+            self.queue.extend(&self.scratch[..written * 2]);
+        }
+        self.pending.drain(..used);
+        if self.queued_frames() > 4 * self.target {
+            let excess = (self.queued_frames() - self.target) * 2;
+            self.queue.drain(..excess);
+            self.integral = 0.0;
+        }
+    }
+
+    fn correct_drift(&mut self) {
+        if !self.primed {
+            return;
+        }
+        self.smoothed = 0.98 * self.smoothed + 0.02 * self.queued_frames() as f64;
+        let error = (self.smoothed - self.target as f64) / self.target as f64;
+        self.integral = (self.integral + error).clamp(-MAX_NUDGE / KI, MAX_NUDGE / KI);
+        let nudge = (KP * error + KI * self.integral).clamp(-MAX_NUDGE, MAX_NUDGE);
+        let _ = self.resampler.set_resample_ratio_relative(1.0 - nudge, true);
+    }
+
+    pub fn pull(&mut self, out: &mut [f32]) {
+        let need = out.len() / self.out_channels;
+        if !self.primed {
+            if self.queued_frames() < self.target + need {
+                out.fill(0.0);
+                return;
+            }
+            self.primed = true;
+            self.smoothed = self.queued_frames() as f64;
+            self.integral = 0.0;
+        }
+        if self.queued_frames() < need {
+            self.primed = false;
+        }
+        for frame in out.chunks_exact_mut(self.out_channels) {
+            let (l, r) = if self.queue.len() >= 2 {
+                (self.queue.pop_front().unwrap_or(0.0), self.queue.pop_front().unwrap_or(0.0))
+            } else {
+                (0.0, 0.0)
+            };
+            frame.fill(0.0);
+            frame[0] = l;
+            if self.out_channels > 1 {
+                frame[1] = r;
+            }
+        }
+        self.correct_drift();
+    }
+
+    pub fn queued_frames(&self) -> usize {
+        self.queue.len() / 2
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(rate: u32, channels: u16, frames: usize, start: usize, hz: f32) -> Vec<f32> {
+        (start..start + frames)
+            .flat_map(|i| {
+                let v = 0.5 * (2.0 * std::f32::consts::PI * hz * i as f32 / rate as f32).sin();
+                std::iter::repeat_n(v, channels as usize)
+            })
+            .collect()
+    }
+
+    fn run(pipe: &mut Pipe, in_rate: u32, in_ch: u16, in_chunk: usize, out_ch: u16, out_chunk: usize, seconds: f32) -> Vec<f32> {
+        let mut out = vec![];
+        let (mut fed, mut t_in, mut t_out) = (0usize, 0f64, 0f64);
+        let out_rate = 48_000f64;
+        let total = (seconds as f64 * out_rate) as usize / out_chunk;
+        for _ in 0..total {
+            t_out += out_chunk as f64 / out_rate;
+            while t_in < t_out {
+                pipe.push(&tone(in_rate, in_ch, in_chunk, fed, 440.0));
+                fed += in_chunk;
+                t_in += in_chunk as f64 / in_rate as f64;
+            }
+            let mut buf = vec![0.0; out_chunk * out_ch as usize];
+            pipe.pull(&mut buf);
+            out.extend(buf);
+        }
+        out
+    }
+
+    fn crossings(samples: &[f32], channels: usize) -> usize {
+        let left: Vec<f32> = samples.iter().step_by(channels).copied().collect();
+        left.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count()
+    }
+
+    #[test]
+    fn same_rate_preserves_a_tone() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, 256);
+        let out = run(&mut p, 48_000, 2, 128, 2, 128, 2.0);
+        let second = &out[out.len() / 2..];
+        let c = crossings(second, 2) as f32;
+        assert!((c - 440.0).abs() < 440.0 * 0.01, "{c}");
+        let peak = second.iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((peak - 0.5).abs() < 0.05, "{peak}");
+    }
+
+    #[test]
+    fn mono_input_fills_both_channels() {
+        let mut p = Pipe::new(48_000, 1, 48_000, 2, 256);
+        let out = run(&mut p, 48_000, 1, 128, 2, 128, 1.0);
+        let tail = &out[out.len() / 2..];
+        assert!(tail.chunks(2).all(|f| (f[0] - f[1]).abs() < 1e-6));
+        assert!(tail.iter().any(|v| v.abs() > 0.4));
+    }
+
+    #[test]
+    fn extra_output_channels_are_silent() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 6, 256);
+        let out = run(&mut p, 48_000, 2, 128, 6, 128, 1.0);
+        let tail = &out[out.len() / 2..];
+        assert!(tail.chunks(6).all(|f| f[2..].iter().all(|v| *v == 0.0)));
+        assert!(tail.chunks(6).any(|f| f[0].abs() > 0.4));
+    }
+
+    #[test]
+    fn resampling_keeps_pitch() {
+        let mut p = Pipe::new(44_100, 2, 48_000, 2, 256);
+        let out = run(&mut p, 44_100, 2, 441, 2, 480, 3.0);
+        let last_second = &out[out.len() * 2 / 3..];
+        let c = crossings(last_second, 2) as f32;
+        assert!((c - 440.0).abs() < 440.0 * 0.01, "{c}");
+    }
+
+    #[test]
+    fn queue_settles_near_target_under_drift() {
+        let target = 256;
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
+        let (mut fed, mut t_in, mut t_out) = (0usize, 0f64, 0f64);
+        let mut levels = vec![];
+        for step in 0..(30 * 48_000 / 128) {
+            t_out += 128.0 / 47_904.0;
+            while t_in < t_out {
+                p.push(&tone(48_000, 2, 128, fed, 440.0));
+                fed += 128;
+                t_in += 128.0 / 48_000.0;
+            }
+            let mut buf = vec![0.0; 256];
+            p.pull(&mut buf);
+            if step > 5 * 48_000 / 128 {
+                assert!(buf.iter().any(|v| *v != 0.0), "underrun at step {step}");
+                levels.push(p.queued_frames() as f64);
+            }
+        }
+        let mean = levels.iter().sum::<f64>() / levels.len() as f64;
+        assert!((mean - target as f64).abs() < target as f64 / 2.0, "{mean}");
+        assert!(levels.iter().all(|q| *q < 2.0 * target as f64), "queue grew");
+    }
+
+    #[test]
+    fn bursty_capture_does_not_underrun() {
+        let target = target_frames(480, 128);
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
+        let (mut fed, mut k, mut t_out, mut seed) = (0usize, 0u32, 0f64, 1u32);
+        let mut underruns = 0;
+        for step in 0..(10 * 48_000 / 128) {
+            t_out += 128.0 / 48_000.0;
+            loop {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let late = f64::from(seed >> 16 & 0x3ff) / 1023.0 * 0.001;
+                if f64::from(k) * 0.01 + late > t_out {
+                    break;
+                }
+                p.push(&tone(48_000, 2, 480, fed, 440.0));
+                fed += 480;
+                k += 1;
+            }
+            if step > 48_000 / 128 && p.queued_frames() < 128 {
+                underruns += 1;
+            }
+            p.pull(&mut [0.0; 256]);
+        }
+        assert_eq!(underruns, 0);
+    }
+
+    #[test]
+    fn underrun_outputs_silence() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, 256);
+        let mut buf = vec![1.0; 256];
+        p.pull(&mut buf);
+        assert!(buf.iter().all(|v| *v == 0.0));
+    }
+
+    #[test]
+    fn backlog_is_dropped() {
+        let target = 256;
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
+        p.push(&tone(48_000, 2, 48_000, 0, 440.0));
+        assert!(p.queued_frames() <= 4 * target, "{}", p.queued_frames());
+    }
+}

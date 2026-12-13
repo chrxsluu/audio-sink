@@ -1,7 +1,10 @@
 use crate::engine::{Activity, Engine};
+use crate::settings::OutputChoice;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioState {
+    pub outputs: Vec<OutputDevice>,
+    pub default_output: String,
     pub peak: f32,
     pub history: Vec<f32>,
     pub is_streaming: Option<bool>,
@@ -9,6 +12,60 @@ pub struct AudioState {
     pub restarting: Option<u8>,
     pub manual_restart: bool,
     pub exhausted: bool,
+    pub relay_failed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputRow {
+    pub choice: Option<OutputChoice>,
+    pub label: String,
+    pub selected: bool,
+    pub available: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutputView {
+    pub label: String,
+    pub choices: Vec<OutputRow>,
+}
+
+pub fn effective_output(saved: Option<&OutputChoice>, outputs: &[OutputDevice]) -> Option<String> {
+    saved.filter(|c| outputs.iter().any(|o| o.id == c.id)).map(|c| c.id.clone())
+}
+
+fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputView {
+    let mut view = output_view(saved, &audio.outputs, &audio.default_output);
+    if let (true, Some(c)) = (audio.relay_failed, saved) {
+        view.label = format!("{} not responding · using {}", c.name, audio.default_output);
+    }
+    view
+}
+
+pub fn output_view(saved: Option<&OutputChoice>, outputs: &[OutputDevice], default_name: &str) -> OutputView {
+    let default_label = format!("{default_name} · Windows default");
+    let present = saved.and_then(|c| outputs.iter().find(|o| o.id == c.id));
+    let label = match (saved, present) {
+        (None, _) => default_label.clone(),
+        (Some(_), Some(o)) => o.name.clone(),
+        (Some(c), None) => format!("{} unplugged · using {default_name}", c.name),
+    };
+    let mut choices = vec![OutputRow { choice: None, label: default_label, selected: saved.is_none(), available: true }];
+    choices.extend(outputs.iter().map(|o| OutputRow {
+        choice: Some(OutputChoice { id: o.id.clone(), name: o.name.clone() }),
+        label: o.name.clone(),
+        selected: saved.is_some_and(|c| c.id == o.id),
+        available: true,
+    }));
+    if let (Some(c), None) = (saved, present) {
+        choices.push(OutputRow { choice: Some(c.clone()), label: format!("{} (unplugged)", c.name), selected: true, available: false });
+    }
+    OutputView { label, choices }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +110,16 @@ pub enum Screen {
     NoBluetooth,
     NoDevices,
     Nothing { status: Option<Status>, rows: Vec<Row> },
-    Current { id: String, name: String, volume: u8, status: Status, history: Vec<f32>, restart_busy: bool, rows: Vec<Row> },
+    Current {
+        id: String,
+        name: String,
+        volume: u8,
+        output: OutputView,
+        status: Status,
+        history: Vec<f32>,
+        restart_busy: bool,
+        rows: Vec<Row>,
+    },
 }
 
 fn status(text: &str, tone: Tone, chip: bool, a11y: &str) -> Status {
@@ -132,6 +198,7 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
             id: id.into(),
             name: name_of(engine, id).into(),
             volume: engine.settings().devices.get(id).map_or(100, |d| d.volume),
+            output: current_output(engine.settings().devices.get(id).and_then(|d| d.output.as_ref()), audio),
             status: current_status(engine, audio),
             history: audio.history.clone(),
             restart_busy: audio.restarting.is_some() || audio.manual_restart,
@@ -174,7 +241,7 @@ pub fn tray(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
 mod tests {
     use super::*;
     use crate::engine::Input;
-    use crate::settings::Settings;
+    use crate::settings::{OutputChoice, Settings};
     use std::time::{Duration, Instant};
 
     fn engine() -> Engine {
@@ -273,6 +340,75 @@ mod tests {
                 Row { id: id.into(), name: name.into(), status: "".into(), action: RowAction::Connect }
             })
             .collect()
+    }
+
+    fn outputs() -> Vec<OutputDevice> {
+        vec![OutputDevice { id: "spk".into(), name: "Speakers".into() }, OutputDevice { id: "hp".into(), name: "Headphones".into() }]
+    }
+
+    fn hp_choice() -> OutputChoice {
+        OutputChoice { id: "hp".into(), name: "Headphones".into() }
+    }
+
+    #[test]
+    fn effective_output_falls_back_when_missing() {
+        assert_eq!(effective_output(Some(&hp_choice()), &outputs()), Some("hp".to_string()));
+        assert_eq!(effective_output(Some(&hp_choice()), &outputs()[..1]), None);
+        assert_eq!(effective_output(None, &outputs()), None);
+    }
+
+    #[test]
+    fn output_labels_match_spec() {
+        assert_eq!(output_view(None, &outputs(), "Speakers").label, "Speakers · Windows default");
+        assert_eq!(output_view(Some(&hp_choice()), &outputs(), "Speakers").label, "Headphones");
+        assert_eq!(output_view(Some(&hp_choice()), &outputs()[..1], "Speakers").label, "Headphones unplugged · using Speakers");
+    }
+
+    fn rows(v: &OutputView) -> Vec<(Option<&str>, &str, bool, bool)> {
+        v.choices.iter().map(|r| (r.choice.as_ref().map(|c| c.id.as_str()), r.label.as_str(), r.selected, r.available)).collect()
+    }
+
+    #[test]
+    fn output_choices_start_with_windows_default() {
+        let v = output_view(None, &outputs(), "Speakers");
+        assert_eq!(
+            rows(&v),
+            vec![(None, "Speakers · Windows default", true, true), (Some("spk"), "Speakers", false, true), (Some("hp"), "Headphones", false, true)]
+        );
+    }
+
+    #[test]
+    fn selection_is_by_device_not_by_name() {
+        let twins = vec![OutputDevice { id: "a".into(), name: "Speakers".into() }, OutputDevice { id: "b".into(), name: "Speakers".into() }];
+        let pick = OutputChoice { id: "b".into(), name: "Speakers".into() };
+        let v = output_view(Some(&pick), &twins, "Speakers");
+        assert_eq!(v.choices.iter().filter(|r| r.selected).count(), 1);
+        assert!(v.choices[2].selected);
+    }
+
+    #[test]
+    fn unplugged_choice_stays_listed_and_selected() {
+        let v = output_view(Some(&hp_choice()), &outputs()[..1], "Speakers");
+        assert_eq!(rows(&v).last().copied(), Some((Some("hp"), "Headphones (unplugged)", true, false)));
+        assert!(!v.choices[0].selected);
+    }
+
+    #[test]
+    fn current_screen_carries_the_saved_output() {
+        let mut e = playing();
+        e.step(Input::SetOutput { id: "fire".into(), output: Some(hp_choice()) }, Instant::now());
+        let audio = AudioState { outputs: outputs(), default_output: "Speakers".into(), ..audible() };
+        let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
+        assert_eq!(output.label, "Headphones");
+    }
+
+    #[test]
+    fn failed_relay_says_where_sound_is_playing() {
+        let mut e = playing();
+        e.step(Input::SetOutput { id: "fire".into(), output: Some(hp_choice()) }, Instant::now());
+        let audio = AudioState { outputs: outputs(), default_output: "Speakers".into(), relay_failed: true, ..audible() };
+        let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
+        assert_eq!(output.label, "Headphones not responding · using Speakers");
     }
 
     #[test]
