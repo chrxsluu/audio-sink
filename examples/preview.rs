@@ -28,6 +28,7 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
         id: "fire".into(),
         name: "Living Room TV".into(),
         volume: 70,
+        output: audio_sink::view::output_view(None, &[], "Speakers"),
         status: st,
         history,
         restart_busy: busy,

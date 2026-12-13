@@ -271,6 +271,7 @@ impl Worker {
             restarting: r.restarting(),
             manual_restart: r.kick_reason() == Some(KickReason::Manual),
             exhausted: r.exhausted(),
+            ..AudioState::default()
         });
         let snapshot = Snapshot {
             screen: view::screen(&self.engine, &audio),
