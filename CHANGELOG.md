@@ -4,7 +4,7 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-13
 
 - feat: **Show this PC as a speaker** in Settings, for TVs and streaming sticks that only list speakers when pairing. It changes the PC's Bluetooth device class to audio/loudspeaker after one admin prompt, and unticking it restores the original class. Restart the PC to finish. "No paired sources" links to it.
 
@@ -94,6 +94,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.1.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.1.0
 [1.0.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.0.0
 [0.2.5]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.5
 [0.2.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.4
