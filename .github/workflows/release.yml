@@ -12,6 +12,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Tag matches Cargo.toml version
+        shell: bash
+        run: test "v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" = "$GITHUB_REF_NAME"
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --lib
       - run: cargo build --release

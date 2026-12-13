@@ -86,7 +86,7 @@ mod windows_main {
             match ui.ctx().input(|i| i.viewport().focused) {
                 Some(true) => self.focused_once = true,
                 Some(false) if self.focused_once && self.shown_at.elapsed() > std::time::Duration::from_millis(100) => {
-                    if tray::cursor_on_icon() {
+                    if tray::left_press_on_icon() {
                         popup::note_closed_by_icon();
                     }
                     hide = true
@@ -144,7 +144,6 @@ mod windows_main {
                 let ctx = cc.egui_ctx.clone();
                 let tray_tx = Mutex::new(tx.clone());
                 let tray_show = Mutex::new(show_tx.clone());
-
                 let tray = tray::spawn(move |event| {
                     let show = |kind, anchor| {
                         popup::show_at(hwnd, anchor);

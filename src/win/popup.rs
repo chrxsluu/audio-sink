@@ -18,7 +18,7 @@ pub fn note_closed_by_icon() {
 }
 
 pub fn closed_by_icon_click() -> bool {
-    CLOSED_BY_ICON.lock().unwrap().take().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2))
+    CLOSED_BY_ICON.lock().unwrap().take().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500))
 }
 
 fn hwnd(raw: isize) -> HWND {
@@ -44,6 +44,7 @@ fn area(r: RECT) -> Area {
 
 pub fn show_at(raw: isize, anchor: Option<(i32, i32)>) {
     WANTED.store(true, Ordering::SeqCst);
+    CLOSED_BY_ICON.lock().unwrap().take();
     let anchor = anchor.unwrap_or_else(|| {
         let mut p = POINT::default();
         let _ = unsafe { GetCursorPos(&mut p) };

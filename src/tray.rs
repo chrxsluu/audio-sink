@@ -36,8 +36,12 @@ static ICONS: OnceLock<[isize; 4]> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 static TRAY_HWND: OnceLock<isize> = OnceLock::new();
 
-pub fn cursor_on_icon() -> bool {
+pub fn left_press_on_icon() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
     let Some(&raw) = TRAY_HWND.get() else { return false };
+    if unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } >= 0 {
+        return false;
+    }
     let id = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: hwnd(raw), uID: 1, ..Default::default() };
     let Ok(r) = (unsafe { Shell_NotifyIconGetRect(&id) }) else { return false };
     let mut p = windows::Win32::Foundation::POINT::default();
