@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>audio-sink</title>
+<style>
+  /* Nord palette: https://www.nordtheme.com/docs/colors-and-palettes */
+  :root {
+    --nord0: #2E3440; --nord1: #3B4252; --nord2: #434C5E; --nord3: #4C566A;
+    --nord4: #D8DEE9; --nord5: #E5E9F0; --nord6: #ECEFF4;
+    --nord7: #8FBCBB; --nord8: #88C0D0; --nord9: #81A1C1; --nord10: #5E81AC;
+    --nord11: #BF616A; --nord12: #D08770; --nord13: #EBCB8B; --nord14: #A3BE8C; --nord15: #B48EAD;
+
+    /* Dark (Polar Night) is the default */
+    --bg: var(--nord0); --surface: var(--nord1); --border: var(--nord2);
+    --fg: var(--nord4); --fg-strong: var(--nord6); --muted: var(--nord9);
+    --accent: var(--nord8); --link: var(--nord8); --code: var(--nord7);
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      /* Light (Snow Storm). Links use nord0 text + nord10 underline: nord10 text on nord6 fails WCAG AA. */
+      --bg: var(--nord6); --surface: var(--nord5); --border: var(--nord4);
+      --fg: var(--nord0); --fg-strong: var(--nord0); --muted: var(--nord3);
+      --accent: var(--nord10); --link: var(--nord0); --code: var(--nord0);
+      color-scheme: light;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 3rem 24px 5rem; }
+  h1, h2, h3, h4 { color: var(--fg-strong); line-height: 1.25; margin: 2.2em 0 .6em; }
+  h1 { font-size: 2.1rem; margin-top: 0; }
+  h2 { font-size: 1.45rem; padding-bottom: .3em; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1.15rem; color: var(--accent); }
+  h2, h3, h4 { scroll-margin-top: 1rem; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  /* Table of contents (added by render.py) */
+  .toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: .9em 1.3em; margin: 0 0 2.2em; }
+  .toc-title { margin: 0 0 .4em; color: var(--fg-strong); font-weight: 600; font-size: .85em; letter-spacing: .06em; text-transform: uppercase; }
+  .toc ul { margin: 0; padding-left: 1.1em; }
+  .toc > ul { padding-left: 0; list-style: none; columns: 2 300px; column-gap: 2.5em; }
+  .toc > ul > li { break-inside: avoid; margin-bottom: .35em; }
+  .toc > ul > li > a { font-weight: 600; }
+  .toc ul ul { font-size: .92em; margin-top: .15em; }
+  .toc a { text-decoration: none; }
+  .toc a:hover, .toc a:focus-visible { text-decoration: underline; }
+  p, ul, ol, table, pre, blockquote { margin: 0 0 1.1em; }
+  a { color: var(--link); text-decoration-color: var(--nord10); text-underline-offset: 3px; text-decoration-thickness: 2px; }
+  a:hover { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  strong { color: var(--fg-strong); }
+  hr { border: 0; border-top: 1px solid var(--border); margin: 2.5em 0; }
+  code, pre { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+  :not(pre) > code { background: var(--surface); color: var(--code); padding: .12em .4em; border-radius: 4px; }
+  /* Code blocks stay Polar Night in both themes so the Nord syntax colors keep their contrast. */
+  /* #242933 = a shade below nord0; every token color below clears 4.5:1 on it. */
+  pre { background: #242933; color: var(--nord4); border: 1px solid var(--nord2); border-radius: 6px; padding: 1em 1.2em; overflow-x: auto; line-height: 1.5; }
+  @media (prefers-color-scheme: light) { pre { border-color: var(--nord3); } }
+  .hl { margin: 0 0 1.1em; } .hl pre { margin: 0; }
+  /* Syntax tokens (Pygments classes, added by render.py) */
+  .hl .c, .hl .ch, .hl .cm, .hl .c1, .hl .cs, .hl .cp, .hl .cpf { color: #8692A8; font-style: italic; }
+  .hl .k, .hl .kc, .hl .kd, .hl .kn, .hl .kp, .hl .kr, .hl .o, .hl .ow { color: var(--nord9); }
+  .hl .kt, .hl .nc, .hl .na, .hl .nt { color: var(--nord7); }
+  .hl .nb, .hl .nf, .hl .fm, .hl .bp { color: var(--nord8); }
+  .hl .s, .hl .sa, .hl .sb, .hl .sc, .hl .dl, .hl .sd, .hl .s1, .hl .s2, .hl .sh, .hl .sx, .hl .ss { color: var(--nord14); }
+  .hl .se, .hl .si, .hl .sr, .hl .nv, .hl .vc, .hl .vg, .hl .vi, .hl .no { color: var(--nord13); }
+  .hl .m, .hl .mb, .hl .mf, .hl .mh, .hl .mi, .hl .il, .hl .mo, .hl .kc { color: var(--nord15); }
+  .hl .p { color: var(--nord6); }
+  .hl .err, .hl .gd { color: var(--nord11); } .hl .gi { color: var(--nord14); } .hl .gh, .hl .gu { color: var(--nord8); font-weight: 600; }
+  blockquote { margin-left: 0; padding: .6em 1.2em; border-left: 4px solid var(--nord10); background: var(--surface); border-radius: 0 6px 6px 0; }
+  blockquote > :last-child { margin-bottom: 0; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: .95em; }
+  th, td { text-align: left; padding: .55em .8em; border: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface); color: var(--fg-strong); }
+  img { max-width: 100%; }
+  /* Callouts: <div class="note|warn|danger|ok">…</div> */
+  .note, .warn, .danger, .ok { padding: .8em 1.1em; border-left: 4px solid; border-radius: 0 6px 6px 0; background: var(--surface); margin: 0 0 1.1em; }
+  .note > :last-child, .warn > :last-child, .danger > :last-child, .ok > :last-child { margin-bottom: 0; }
+  .note { border-color: var(--nord8); } .warn { border-color: var(--nord13); }
+  .danger { border-color: var(--nord11); } .ok { border-color: var(--nord14); }
+  .meta { color: var(--muted); font-size: .9em; margin-top: -.4em; }
+
+  /* ===== Page components (plans, reports, explainers). Markup: examples/*.page.html ===== */
+  :root { --good: var(--nord14); --bad: #E5A1A8; --warn: var(--nord13); --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+          --viz-base: #616E88; --viz-focus: var(--nord8); --viz-line: var(--nord9); --accent-text: var(--nord8); }
+  @media (prefers-color-scheme: light) { :root { --good: #4C6B3C; --bad: #A33F49; --warn: #7D5F14; --viz-base: #A9B6CA; --viz-focus: var(--nord10); --viz-line: #A9B6CA; --accent-text: #46658C; } }
+  .eyebrow { font: 600 .75rem/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .6em; }
+  .ask { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: .9em 1.2em; margin: 0 0 2em; font-size: .95em; }
+  .ask > b:first-child, .label { display: block; font: 600 .7rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: .35em; }
+  /* Stat strip: 3-5 headline numbers */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 0 0 2.5em; }
+  .stat { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1em 1.2em; }
+  .stat.focus { border-left: 4px solid var(--accent); }
+  .stat .k { font: 600 .7rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .stat .v { font-size: 1.9rem; line-height: 1.15; font-weight: 600; color: var(--fg-strong); margin: .15em 0; font-variant-numeric: tabular-nums; }
+  .stat .v.sm { font-size: 1.15rem; }
+  .delta { font: .8rem/1.4 var(--mono); color: var(--muted); }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn-text { color: var(--warn); }
+  /* Numbered sections: <div class="sec-head"><span class="num">01</span><h2 id>…</h2></div><p class="sec-intro">…</p> */
+  .sec-head { display: flex; align-items: baseline; gap: .7em; margin: 3.2rem 0 .5rem; padding-bottom: .35em; border-bottom: 1px solid var(--border); }
+  .sec-head h2 { margin: 0; padding: 0; border: 0; }
+  .sec-head .num { font: .75rem/1 var(--mono); background: var(--surface); border: 1px solid var(--border); color: var(--accent-text); padding: .35em .6em; border-radius: 6px; }
+  .sec-intro { color: var(--muted); max-width: 70ch; margin-bottom: 1.6em; }
+  /* Milestone timeline: ol.phases > li[.done] > .when + .body */
+  .phases { list-style: none; padding: 0; margin: 0 0 1.5em; }
+  .phases > li { display: grid; grid-template-columns: 9rem 1fr; gap: 0 2rem; position: relative; padding-bottom: 1.8em; }
+  .phases > li::before { content: ""; position: absolute; left: calc(9rem + 1rem - 7px); top: .35em; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); background: var(--bg); }
+  .phases > li::after { content: ""; position: absolute; left: calc(9rem + 1rem - 1px); top: 1.3em; bottom: .2em; width: 2px; background: var(--border); }
+  .phases > li:last-child::after { display: none; }
+  .phases > li.done::before { background: var(--good); border-color: var(--good); }
+  .phases .when { text-align: right; font: .8rem/1.9 var(--mono); color: var(--muted); }
+  .phases .body { padding-left: .6rem; }
+  .phases h3 { margin: 0 0 .25em; }
+  .phases p { margin: 0 0 .6em; }
+  @media (max-width: 640px) {
+    .phases > li { grid-template-columns: 1fr; padding-left: 1.4rem; }
+    .phases > li::before { left: 0; } .phases > li::after { left: 5px; }
+    .phases .when { text-align: left; line-height: 1.4; } .phases .body { padding-left: 0; }
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: .75rem/1.5 var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: .1em .55em; color: var(--fg); }
+  /* Status / severity pills: tinted fill, full-contrast text, so they read in both themes */
+  .pill { display: inline-block; font: 600 .72rem/1.5 var(--mono); letter-spacing: .03em; padding: .1em .6em; border-radius: 999px; color: var(--fg-strong); white-space: nowrap;
+          background: color-mix(in srgb, var(--pc, var(--nord9)) 30%, var(--surface)); border: 1px solid color-mix(in srgb, var(--pc, var(--nord9)) 60%, var(--surface)); }
+  .pill.high, .pill.bad { --pc: var(--nord11); } .pill.med, .pill.warn { --pc: var(--nord13); }
+  .pill.low, .pill.ok { --pc: var(--nord14); } .pill.info { --pc: var(--nord8); } .pill.muted { --pc: var(--nord3); }
+  /* Open questions */
+  .q { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 0 10px 10px 0; padding: .9em 1.2em; margin: 0 0 .9em; max-width: 80ch; }
+  .q .qt { font-weight: 600; color: var(--fg-strong); margin: 0 0 .25em; }
+  .q p { margin: 0; }
+  .q .owner { font: .78rem/1.4 var(--mono); color: var(--muted); margin-top: .6em; }
+  /* Panels hold diagrams, charts, mockups */
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.2em 1.4em; margin: 0 0 1.2em; overflow-x: auto; }
+  .panel > svg { display: block; width: 100%; height: auto; }
+  .panel > svg.wide { min-width: 680px; }
+  .caption { font-size: .85em; color: var(--muted); margin: .8em 0 0; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1.2em; }
+  .cols > * { min-width: 0; }
+  .file-label { font: .8rem/1.4 var(--mono); color: var(--muted); margin: 0 0 .4em; }
+  .mock .label { margin: -.2em 0 .9em; }
+  /* Inline-SVG classes: colors follow the theme, so never hardcode hex in figures */
+  .viz text { fill: var(--fg); font: 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .viz .lbl { fill: var(--fg-strong); font: 600 12px/1 var(--mono); }
+  .viz .ann { fill: var(--muted); font-size: 11px; }
+  .viz .ann.accent { fill: var(--accent-text); }
+  .viz .box { fill: var(--bg); stroke: var(--muted); stroke-width: 1.5; }
+  .viz .box.focus { stroke: var(--accent); stroke-width: 2; }
+  .viz .box.store { fill: var(--border); }
+  .viz .box.done { stroke: var(--good); } .viz .box.fail { stroke: var(--bad); }
+  .viz .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+  .viz .edge.async { stroke: var(--accent); stroke-dasharray: 5 4; }
+  .viz .tip { fill: var(--muted); } .viz .tip.accent { fill: var(--accent); }
+  .viz .grid { stroke: var(--border); stroke-width: 1; } .viz .axis { stroke: var(--muted); stroke-width: 1.5; }
+  .viz .bar { fill: var(--viz-base); } .viz .bar.focus, .viz .dot { fill: var(--viz-focus); }
+  .viz .line { fill: none; stroke: var(--viz-line); stroke-width: 2; stroke-linejoin: round; }
+  .viz .line.focus { stroke: var(--viz-focus); }
+  @media (max-width: 640px) { .viz:not(.wide) text { font-size: 20px; } }   /* chart text stays readable when the SVG shrinks */
+  .viz .target { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 4 4; }
+  /* Horizontal bar list (CSS only): .hbars > li > span + .track > i[style="--v:62%"] + b */
+  .hbars { list-style: none; padding: 0; margin: 0; display: grid; gap: .55em; }
+  .hbars li { display: grid; grid-template-columns: minmax(0, 14rem) minmax(5rem, 1fr) auto; gap: .8em; align-items: center; font-size: .9em; }
+  .hbars li > span { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
+  .hbars .track { background: var(--bg); border-radius: 4px; height: 12px; }
+  .hbars .track i { display: block; height: 100%; width: var(--v); background: var(--viz-base); border-radius: 4px; }
+  .hbars li.focus .track i { background: var(--viz-focus); }
+  .hbars li > b { text-align: right; font-variant-numeric: tabular-nums; }
+  /* Collapsibles */
+  details { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: .6em 1em; margin: 0 0 1em; }
+  details > summary { cursor: pointer; font-weight: 600; color: var(--fg-strong); }
+  details[open] > summary { margin-bottom: .6em; }
+  footer.sources { margin-top: 4rem; padding-top: 1em; border-top: 1px solid var(--border); font: .8rem/1.6 var(--mono); color: var(--muted); }
+  @media print { body { background: #fff; color: #000; } pre, :not(pre) > code, th, blockquote { background: #f4f4f4; } }
+</style>
+</head>
+<body>
+<main>
+<h1 id="audio-sink">audio-sink</h1>
+<nav class="toc" aria-label="Contents"><p class="toc-title">Contents</p>
+<ul>
+<li><a href="#what-it-does">What it does</a></li>
+<li><a href="#requirements">Requirements</a></li>
+<li><a href="#install">Install</a></li>
+<li><a href="#using-it">Using it</a></li>
+<li><a href="#settings">Settings</a></li>
+<li><a href="#building">Building</a></li>
+<li><a href="#licence">Licence</a></li>
+</ul>
+</nav>
+<p>audio-sink turns a Windows PC into a Bluetooth speaker for a phone, tablet or Fire TV. It sits in the tray and keeps the connection working on its own.</p>
+<p>It's a rewrite of <a href="https://github.com/ysc3839/AudioPlaybackConnector">AudioPlaybackConnector</a> by ysc3839 and takes its behaviour from <a href="https://github.com/N0ahTM/AudioPlaybackConnector2">AudioPlaybackConnector2</a> by N0ahTM. Both are MIT-licensed.</p>
+<h2 id="what-it-does">What it does</h2>
+<ul>
+<li>Paired devices can connect on their own. Turn on the Fire TV and it plays through the PC without a click on the PC.</li>
+<li>If a device says it's playing but no sound reaches the PC, audio-sink restarts the audio path, up to three times, without reconnecting Bluetooth.</li>
+<li>If the link drops, it tries again for about a minute, then waits for the device to come back.</li>
+<li>Each device keeps its own volume, separate from the Windows volume, and gets it back every time it connects.</li>
+<li>It never shows notifications or plays sounds. Problems show on the tray icon and in the popup.</li>
+</ul>
+<h2 id="requirements">Requirements</h2>
+<p>Windows 10 version 2004 or newer, a Bluetooth adapter that supports A2DP, and the device paired in Windows Bluetooth settings first.</p>
+<h2 id="install">Install</h2>
+<ol>
+<li>Download <code>audio-sink.exe</code> from the latest release.</li>
+<li>Put it somewhere it can stay, such as <code>%LOCALAPPDATA%\audio-sink\</code>, and run it. The exe isn't signed, so Windows SmartScreen asks once: choose <strong>More info</strong>, then <strong>Run anyway</strong>.</li>
+</ol>
+<p>It starts with Windows from then on. To stop that, turn off <strong>Start with Windows</strong> in Settings.</p>
+<h2 id="using-it">Using it</h2>
+<p>Click the tray icon to open the popup:</p>
+<ul>
+<li>The device that's playing is at the top, with its volume, <strong>Restart audio</strong> and <strong>Turn off</strong>.</li>
+<li><strong>Turn off</strong> disconnects the device and stops it from reconnecting until you click <strong>Turn on</strong>, even after a restart. While it's off, a Fire TV uses its own speakers.</li>
+<li>Other paired devices are listed underneath. <strong>Switch</strong> moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.</li>
+</ul>
+<p>The band of dots under the title is a live sound meter. It moves while sound is coming through and goes flat when it isn't.</p>
+<p>Right-click the tray icon for <strong>Open</strong>, <strong>Settings</strong> and <strong>Quit</strong>.</p>
+<h2 id="settings">Settings</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>What it does</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Start with Windows</td>
+<td>Runs audio-sink in the tray when you sign in</td>
+<td>On</td>
+</tr>
+<tr>
+<td>Let devices connect on their own</td>
+<td>Paired devices can start playing without a click on the PC</td>
+<td>On</td>
+</tr>
+<tr>
+<td>Reconnect after a drop</td>
+<td>Tries again for about a minute if the link drops</td>
+<td>On</td>
+</tr>
+<tr>
+<td>Fix silent audio</td>
+<td>Restarts the sound when a device says it's playing but nothing comes through</td>
+<td>On</td>
+</tr>
+</tbody>
+</table></div>
+<p>Settings and the log are kept in <code>%APPDATA%\audio-sink\</code>. <strong>Open log folder</strong> in Settings takes you there.</p>
+<h2 id="building">Building</h2>
+<p>audio-sink builds from macOS or Linux with <a href="https://github.com/rust-cross/cargo-xwin">cargo-xwin</a>:</p>
+<div class="hl"><pre><span></span><code>cargo<span class="w"> </span><span class="nb">test</span>
+cargo<span class="w"> </span>xwin<span class="w"> </span>build<span class="w"> </span>--release<span class="w"> </span>--target<span class="w"> </span>x86_64-pc-windows-msvc
+</code></pre></div>
+
+<p><code>cargo run --example preview</code> draws every popup state in one window, and <code>cargo run --example preview -- out.png</code> saves it as an image (this needs <code>ffmpeg</code>).</p>
+<h2 id="licence">Licence</h2>
+<p>MIT. See <a href="LICENSE">LICENSE</a>. The bundled Hack Bold font is under its own licence in <a href="assets/fonts/LICENSE-Hack.md">assets/fonts/LICENSE-Hack.md</a>.</p>
+</main>
+</body>
+</html>

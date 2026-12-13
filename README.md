@@ -1,0 +1,62 @@
+# audio-sink
+
+audio-sink turns a Windows PC into a Bluetooth speaker for a phone, tablet or Fire TV. It sits in the tray and keeps the connection working on its own.
+
+It's a rewrite of [AudioPlaybackConnector](https://github.com/ysc3839/AudioPlaybackConnector) by ysc3839 and takes its behaviour from [AudioPlaybackConnector2](https://github.com/N0ahTM/AudioPlaybackConnector2) by N0ahTM. Both are MIT-licensed.
+
+## What it does
+
+- Paired devices can connect on their own. Turn on the Fire TV and it plays through the PC without a click on the PC.
+- If a device says it's playing but no sound reaches the PC, audio-sink restarts the audio path, up to three times, without reconnecting Bluetooth.
+- If the link drops, it tries again for about a minute, then waits for the device to come back.
+- Each device keeps its own volume, separate from the Windows volume, and gets it back every time it connects.
+- It never shows notifications or plays sounds. Problems show on the tray icon and in the popup.
+
+## Requirements
+
+Windows 10 version 2004 or newer, a Bluetooth adapter that supports A2DP, and the device paired in Windows Bluetooth settings first.
+
+## Install
+
+1. Download `audio-sink.exe` from the latest release.
+2. Put it somewhere it can stay, such as `%LOCALAPPDATA%\audio-sink\`, and run it. The exe isn't signed, so Windows SmartScreen asks once: choose **More info**, then **Run anyway**.
+
+It starts with Windows from then on. To stop that, turn off **Start with Windows** in Settings.
+
+## Using it
+
+Click the tray icon to open the popup:
+
+- The device that's playing is at the top, with its volume, **Restart audio** and **Turn off**.
+- **Turn off** disconnects the device and stops it from reconnecting until you click **Turn on**, even after a restart. While it's off, a Fire TV uses its own speakers.
+- Other paired devices are listed underneath. **Switch** moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.
+
+The band of dots under the title is a live sound meter. It moves while sound is coming through and goes flat when it isn't.
+
+Right-click the tray icon for **Open**, **Settings** and **Quit**.
+
+## Settings
+
+| Setting | What it does | Default |
+|---|---|---|
+| Start with Windows | Runs audio-sink in the tray when you sign in | On |
+| Let devices connect on their own | Paired devices can start playing without a click on the PC | On |
+| Reconnect after a drop | Tries again for about a minute if the link drops | On |
+| Fix silent audio | Restarts the sound when a device says it's playing but nothing comes through | On |
+
+Settings and the log are kept in `%APPDATA%\audio-sink\`. **Open log folder** in Settings takes you there.
+
+## Building
+
+audio-sink builds from macOS or Linux with [cargo-xwin](https://github.com/rust-cross/cargo-xwin):
+
+```bash
+cargo test
+cargo xwin build --release --target x86_64-pc-windows-msvc
+```
+
+`cargo run --example preview` draws every popup state in one window, and `cargo run --example preview -- out.png` saves it as an image (this needs `ffmpeg`).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The bundled Hack Bold font is under its own licence in [assets/fonts/LICENSE-Hack.md](assets/fonts/LICENSE-Hack.md).
