@@ -203,12 +203,13 @@ impl Popup {
     fn output_picker(&mut self, ui: &mut Ui, source: &str, output: &OutputView) -> Option<Option<crate::settings::OutputChoice>> {
         let mut picked = None;
         let mut field_id = None;
-        let top = ui.cursor().min;
+        let mut field_rect = Rect::NOTHING;
         ui.horizontal(|ui| {
             let (label_rect, _) = ui.allocate_exact_size(vec2(56.0, 32.0), Sense::hover());
             ui.painter().text(label_rect.left_center(), Align2::LEFT_CENTER, "Output", theme::small(), MUTE);
             let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
             field_id = Some(response.id);
+            field_rect = rect;
             let open = self.output_open;
             response.widget_info(|| WidgetInfo::labeled(Role::ComboBox, true, format!("{source} output, {}", output.label)));
             ui.ctx().accesskit_node_builder(response.id, |b| b.set_expanded(open));
@@ -234,31 +235,50 @@ impl Popup {
             }
         });
         if self.output_open {
-            ui.add_space(4.0);
-            let x0 = ui.cursor().min.x + 64.0;
-            let width = ui.available_width() - 64.0;
-            for row in &output.choices {
-                ui.horizontal(|ui| {
-                    ui.add_space(64.0);
-                    let sense = if row.available { Sense::click() } else { Sense::hover() };
-                    let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), sense);
-                    response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, row.available, row.selected, &row.label));
-                    let color = if row.selected || (row.available && (response.hovered() || response.has_focus())) { INK } else { MUTE };
-                    if row.selected {
-                        ui.painter().rect_filled(Rect::from_center_size(pos2(rect.left() + 5.0, rect.center().y), vec2(8.0, 8.0)), 0.0, INK);
-                    }
-                    let mut job = egui::text::LayoutJob::simple_singleline(row.label.clone(), theme::body(), color);
-                    job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 22.0);
-                    let galley = ui.painter().layout_job(job);
-                    ui.painter().galley(pos2(rect.left() + 18.0, rect.center().y - galley.size().y / 2.0), galley, color);
-                    dotted_hline(ui.painter(), rect.left(), rect.right(), rect.bottom() - 1.0);
-                    focus_ring(ui, &response);
-                    if response.clicked() {
-                        picked = Some(row.choice.clone());
-                    }
+            let row_h = 28.0;
+            let list_h = row_h * output.choices.len() as f32 + 2.0;
+            let screen = ui.ctx().content_rect();
+            let below = screen.bottom() - field_rect.bottom() - 4.0;
+            let above = field_rect.top() - screen.top() - 4.0;
+            let (top, room) = if list_h <= below || below >= above {
+                (field_rect.bottom() + 2.0, below)
+            } else {
+                (field_rect.top() - 2.0 - list_h.min(above), above)
+            };
+            let width = field_rect.width();
+            let shown = egui::Area::new(ui.scope_id().with("output-list"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(pos2(field_rect.left(), top))
+                .show(ui.ctx(), |ui| {
+                    let frame = Rect::from_min_size(ui.cursor().min, vec2(width, list_h.min(room)));
+                    ui.painter().rect_filled(frame, 0.0, BG);
+                    ui.painter().rect_stroke(frame.shrink(0.5), 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Middle);
+                    egui::ScrollArea::vertical().max_height(room - 2.0).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                        ui.add_space(1.0);
+                        for row in &output.choices {
+                            let sense = if row.available { Sense::click() } else { Sense::hover() };
+                            let (rect, response) = ui.allocate_exact_size(vec2(width, row_h), sense);
+                            response.widget_info(|| WidgetInfo::selected(Role::ListBoxOption, row.available, row.selected, &row.label));
+                            let color = if row.selected || (row.available && (response.hovered() || response.has_focus())) { INK } else { MUTE };
+                            if row.selected {
+                                ui.painter().rect_filled(Rect::from_center_size(pos2(rect.left() + 11.0, rect.center().y), vec2(8.0, 8.0)), 0.0, INK);
+                            }
+                            let mut job = egui::text::LayoutJob::simple_singleline(row.label.clone(), theme::body(), color);
+                            job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 34.0);
+                            let galley = ui.painter().layout_job(job);
+                            ui.painter().galley(pos2(rect.left() + 24.0, rect.center().y - galley.size().y / 2.0), galley, color);
+                            if row.choice != output.choices.last().map(|r| r.choice.clone()).unwrap_or_default() {
+                                dotted_hline(ui.painter(), rect.left() + 6.0, rect.right() - 6.0, rect.bottom() - 1.0);
+                            }
+                            focus_ring(ui, &response);
+                            if response.clicked() {
+                                picked = Some(row.choice.clone());
+                            }
+                        }
+                    });
                 });
-            }
-            let area = Rect::from_min_max(top, pos2(x0 + width, ui.cursor().min.y));
+            let area = field_rect.union(shown.response.rect);
             let clicked_outside = ui.input(|i| i.pointer.any_click() && i.pointer.interact_pos().is_some_and(|p| !area.contains(p)));
             if picked.is_some() || clicked_outside {
                 self.output_open = false;
@@ -585,6 +605,27 @@ mod tests {
         [true, false]
             .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE })
             .to_vec()
+    }
+
+    #[test]
+    fn opening_the_output_list_keeps_the_popup_height() {
+        let ctx = egui::Context::default();
+        theme::apply(&ctx);
+        let outputs = [("spk", "Speakers"), ("hp", "Headphones")].map(|(id, name)| OutputDevice { id: id.into(), name: name.into() });
+        let view = output_view(None, &outputs, "Speakers");
+        let mut popup = Popup::default();
+        let mut heights = vec![];
+        for open in [false, true, true] {
+            if open {
+                popup.open_output_list();
+            }
+            let mut frame = ctx.run_ui(RawInput::default(), |ui| {
+                let _ = popup.output_picker(ui, "TV", &view);
+                heights.push(ui.min_rect().height());
+            });
+            frame.textures_delta.clear();
+        }
+        assert_eq!(heights[0], heights[2]);
     }
 
     #[test]

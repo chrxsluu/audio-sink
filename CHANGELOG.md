@@ -4,8 +4,9 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [0.2.5] - 2026-12-13
 
+- feat: the Output list opens as a real dropdown over the popup instead of pushing everything down and resizing the window.
 - bugfix: when audio-sink can't reach the last device at startup (for example the TV is off), it waits quietly for the device instead of showing "reconnecting" for about a minute.
 - bugfix: no reconnect attempts run while Bluetooth is turned off.
 - bugfix: dragging the volume slider saves the setting at most once a second instead of on every frame. The final value is always kept.
@@ -84,6 +85,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[0.2.5]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.5
 [0.2.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.4
 [0.2.3]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.3
 [0.2.2]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.2
