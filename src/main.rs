@@ -1,10 +1,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod audio_id;
 mod dither;
 mod engine;
 mod recovery;
 mod settings;
 mod view;
+#[cfg(windows)]
+mod win;
 
 #[cfg(windows)]
 fn main() -> eframe::Result {

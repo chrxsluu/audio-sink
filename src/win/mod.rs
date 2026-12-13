@@ -1,0 +1,8 @@
+pub mod audio;
+pub mod bluetooth;
+pub mod system;
+
+use crate::engine::Input;
+use std::sync::Arc;
+
+pub type Emit = Arc<dyn Fn(Input) + Send + Sync>;
