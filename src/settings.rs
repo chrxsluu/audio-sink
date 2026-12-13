@@ -20,6 +20,13 @@ pub struct DeviceSettings {
     pub name: String,
     pub blocked: bool,
     pub volume: u8,
+    pub output: Option<OutputChoice>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct OutputChoice {
+    pub id: String,
+    pub name: String,
 }
 
 impl Default for Settings {
@@ -37,7 +44,7 @@ impl Default for Settings {
 
 impl Default for DeviceSettings {
     fn default() -> Self {
-        DeviceSettings { name: String::new(), blocked: false, volume: 100 }
+        DeviceSettings { name: String::new(), blocked: false, volume: 100, output: None }
     }
 }
 
@@ -96,7 +103,7 @@ mod tests {
         let path = dir.join("settings.json");
         let mut s = Settings::default();
         s.last_device = Some("fire".into());
-        s.devices.insert("fire".into(), DeviceSettings { name: "Fire TV Stick 4K".into(), blocked: true, volume: 70 });
+        s.devices.insert("fire".into(), DeviceSettings { name: "Fire TV Stick 4K".into(), blocked: true, volume: 70, output: None });
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(!dir.join("settings.json.tmp").exists());
@@ -133,6 +140,14 @@ mod tests {
         let bad = dir.join("settings.json.bad");
         fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(fs::read_to_string(bad).unwrap(), "{\"fix_silence\":false}");
+    }
+
+    #[test]
+    fn old_files_load_without_output() {
+        let dir = temp_dir("old-output");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"devices":{"fire":{"name":"TV","blocked":false,"volume":70}}}"#).unwrap();
+        assert_eq!(load(&path).devices["fire"].output, None);
     }
 
     #[test]

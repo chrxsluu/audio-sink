@@ -154,6 +154,7 @@ impl Worker {
         system::log(&format!("out {effect:?}"));
         match effect {
             Effect::Listen { .. } | Effect::Open { .. } | Effect::Close { .. } => self.bluetooth.apply(effect),
+            Effect::ApplyOutput { .. } => {}
             Effect::ApplyVolume { id, volume } => {
                 let ok = self.audio.set_volume(id, *volume);
                 if self.engine.playing() == Some(id.as_str()) {
