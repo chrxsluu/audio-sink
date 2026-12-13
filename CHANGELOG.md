@@ -1,0 +1,71 @@
+# Changelog
+
+What changed in each release of audio-sink. The section for a version becomes its GitHub release notes.
+
+## [0.2.0] - 2026-12-12
+
+### Added
+- **Output** picker under the volume slider. Each paired device can play through Windows default or through a specific playback device, such as headphones, and it keeps its choice.
+- On a specific device, audio-sink plays the sound itself with the lowest-latency audio mode Windows offers on both ends, and corrects small clock differences between them. The log shows the measured delay while the popup is open.
+- If the chosen device is unplugged or stops responding, the sound goes back to Windows default at that device's saved volume, and the Output field says what is playing where. audio-sink tries the device again after 30 seconds, or right away when you press **Restart audio**.
+- The Settings footer reads "v0.2.0 · Credits". **Credits** shows the projects audio-sink is based on.
+
+### Changed
+- The version in Settings now always matches the release. The release build fails if they differ.
+
+## [0.1.5] - 2026-12-12
+
+### Fixed
+- Clicking the tray icon while the popup is open closes it again.
+
+## [0.1.4] - 2026-12-12
+
+### Changed
+- audio-sink starts quietly in the tray without opening its window.
+
+### Fixed
+- **Open** and **Settings** from the tray menu open the popup next to the tray, on the same monitor, as a left click does.
+- A popup taller than the screen no longer crashes the app.
+
+## [0.1.3] - 2026-12-12
+
+### Fixed
+- The mouse cursor no longer lags while the popup is open on displays using G-Sync or another variable refresh rate.
+- One click on the tray icon opens the popup once.
+- The popup no longer redraws while it is hidden.
+
+## [0.1.2] - 2026-12-12
+
+### Changed
+- The band under the title is a scrolling loudness graph: newest sound on the right, taller means louder, a dotted line means silence.
+- Each device row has one action: **Switch** while something is playing, otherwise **Connect**, which also turns a turned-off device back on. A turned-off device says so in grey.
+
+### Fixed
+- The popup fits its content without resizing over and over.
+
+## [0.1.1] - 2026-12-12
+
+### Changed
+- Wording covers any paired device instead of only a Fire TV.
+
+## [0.1.0] - 2026-12-12
+
+First release: a Rust rewrite of AudioPlaybackConnector that lives in the tray.
+
+### Added
+- Paired devices can connect on their own and play through the PC speakers.
+- The device that is playing keeps the speaker, and other devices wait until it stops.
+- Silent-audio recovery, ported from AudioPlaybackConnector2.
+- A short reconnect after a drop: about a minute of retries, then audio-sink waits quietly.
+- Per-device volume, separate from the Windows volume mixer.
+- **Turn off** disconnects a device and keeps it off, across restarts, until you connect it again.
+- Start with Windows.
+- audio-sink never shows a Windows notification.
+
+[0.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.0
+[0.1.5]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.5
+[0.1.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.4
+[0.1.3]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.3
+[0.1.2]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.2
+[0.1.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.1
+[0.1.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.0

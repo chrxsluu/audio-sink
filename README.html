@@ -194,6 +194,7 @@
 </li>
 <li><a href="#settings">Settings</a></li>
 <li><a href="#building">Building</a></li>
+<li><a href="#releasing">Releasing</a></li>
 <li><a href="#licence">Licence</a></li>
 </ul>
 </nav>
@@ -271,6 +272,12 @@ cargo<span class="w"> </span>xwin<span class="w"> </span>build<span class="w"> <
 </code></pre></div>
 
 <p><code>cargo run --example preview</code> draws every popup state in one window, and <code>cargo run --example preview -- out.png</code> saves it as an image (this needs <code>ffmpeg</code>).</p>
+<h2 id="releasing">Releasing</h2>
+<ol>
+<li>Set <code>version</code> in <code>Cargo.toml</code>.</li>
+<li>Add a <code>## [x.y.z] - date</code> section to <a href="CHANGELOG.md">CHANGELOG.md</a> describing the release.</li>
+<li>Push a <code>vx.y.z</code> tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match <code>Cargo.toml</code> or the changelog has no section for the version.</li>
+</ol>
 <h2 id="licence">Licence</h2>
 <p>MIT. See <a href="LICENSE">LICENSE</a>. The bundled Hack Bold font is under its own licence in <a href="assets/fonts/LICENSE-Hack.md">assets/fonts/LICENSE-Hack.md</a>.</p>
 </main>

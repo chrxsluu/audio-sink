@@ -66,6 +66,12 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 
 `cargo run --example preview` draws every popup state in one window, and `cargo run --example preview -- out.png` saves it as an image (this needs `ffmpeg`).
 
+## Releasing
+
+1. Set `version` in `Cargo.toml`.
+2. Add a `## [x.y.z] - date` section to [CHANGELOG.md](CHANGELOG.md) describing the release.
+3. Push a `vx.y.z` tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match `Cargo.toml` or the changelog has no section for the version.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The bundled Hack Bold font is under its own licence in [assets/fonts/LICENSE-Hack.md](assets/fonts/LICENSE-Hack.md).
