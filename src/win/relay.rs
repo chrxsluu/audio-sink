@@ -1,4 +1,4 @@
-use crate::pipe::{Pipe, target_frames};
+use crate::pipe::{Pipe, buffer_frames, target_frames};
 use crate::settings::RelayTuning;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -294,8 +294,8 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, 
     let (cf, rf) = (&capture.format, &render.format);
     let total = unsafe { render.client.GetBufferSize() }.unwrap_or(0);
     let capture_out = (u64::from(capture.period) * u64::from(rf.rate) / u64::from(cf.rate.max(1))) as usize;
-    let target = tuning.queue_ms.map_or_else(|| target_frames(capture_out, render.period as usize), |ms| frames(ms, rf.rate).max(1));
-    let ahead = tuning.buffer_ms.map_or(2 * render.period, |ms| frames(ms, rf.rate).max(1) as u32).min(total);
+    let target = tuning.queue_ms.map_or_else(|| target_frames(capture_out, render.period as usize, rf.rate), |ms| frames(ms, rf.rate).max(1));
+    let ahead = (tuning.buffer_ms.map_or_else(|| buffer_frames(render.period as usize, rf.rate), |ms| frames(ms, rf.rate).max(1)) as u32).min(total);
     let _ = ready.send(Ok(format!(
         "capture {}, render {} buffer {total}, queue target {target}, filled {ahead} ahead",
         describe(&capture),

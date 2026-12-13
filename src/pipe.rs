@@ -7,8 +7,14 @@ const MAX_NUDGE: f64 = 0.005;
 const KP: f64 = 0.01;
 const KI: f64 = 0.00001;
 
-pub fn target_frames(capture_frames: usize, render_frames: usize) -> usize {
-    (capture_frames / 2 + render_frames * 3 / 2).max(2 * render_frames)
+const MARGIN_MS: usize = 3;
+
+pub fn target_frames(capture_frames: usize, render_frames: usize, rate: u32) -> usize {
+    capture_frames.max(buffer_frames(render_frames, rate))
+}
+
+pub fn buffer_frames(render_frames: usize, rate: u32) -> usize {
+    render_frames + rate as usize * MARGIN_MS / 1000
 }
 
 pub struct Pipe {
@@ -221,8 +227,8 @@ mod tests {
 
     fn simulate(in_rate: u32, packet: usize, out_rate: u32, period: usize, seconds: f64) -> (u32, u32) {
         let capture_out = packet * out_rate as usize / in_rate as usize;
-        let mut p = Pipe::new(in_rate, 2, out_rate, 2, target_frames(capture_out, period));
-        let ahead = 2 * period;
+        let mut p = Pipe::new(in_rate, 2, out_rate, 2, target_frames(capture_out, period, out_rate));
+        let ahead = buffer_frames(period, out_rate);
         let (mut seed, mut fed) = (7u32, 0usize);
         let mut jitter = |max: f64| {
             seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
@@ -259,6 +265,12 @@ mod tests {
             }
         }
         (p.underruns() - base, starved)
+    }
+
+    #[test]
+    fn defaults_match_the_sizes_tested_on_hardware() {
+        assert_eq!((target_frames(480, 336, 48_000), buffer_frames(336, 48_000)), (480, 480));
+        assert_eq!((target_frames(441, 309, 44_100), buffer_frames(309, 44_100)), (441, 441));
     }
 
     #[test]
