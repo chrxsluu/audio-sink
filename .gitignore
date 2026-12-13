@@ -1,5 +1,6 @@
 .superpowers/
-.impeccable/mocks/
-.impeccable/hook.cache.json
+.impeccable/
 /target
 .claude/worktrees/
+docs/superpowers/
+*.html
