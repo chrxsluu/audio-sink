@@ -1,0 +1,35 @@
+<p class="eyebrow">Implementation plan · audio-sink</p>
+<h1>Each source plays where you choose, and Windows default stays the zero-delay path</h1>
+<p class="meta">2026-12-12 · plan: docs/superpowers/plans/2026-12-12-output-device.md · branch: feat/output-device</p>
+
+<div class="ask"><b>Asked for</b>Pick the playback device per source (headphones or speakers) for v0.2; fix the version shown in Settings; make the credits line subtler.</div>
+
+<div class="stats">
+  <div class="stat focus"><div class="k">Tasks</div><div class="v sm">7</div></div>
+  <div class="stat"><div class="k">New Mac tests</div><div class="v sm">6</div></div>
+  <div class="stat"><div class="k">Added delay (relay only)</div><div class="v sm">~30–50 ms</div></div>
+  <div class="stat"><div class="k">Biggest risk</div><div class="v sm"><span class="pill high">Relay on real hardware</span></div></div>
+</div>
+
+<div class="sec-head"><span class="num">01</span><h2 id="milestones">Milestones</h2></div>
+<p class="sec-intro">The decisions are tested on the Mac first (tasks 1–2), then the Windows parts that can only be checked on your PC.</p>
+<ol class="phases">
+  <li><div class="when">Task 1</div><div class="body"><h3>Saved output + ApplyOutput</h3><p>Each source stores its choice; connecting applies it before volume, and a "Windows default" source also clears any stale mute.</p></div></li>
+  <li><div class="when">Task 2</div><div class="body"><h3>Choices and labels</h3><p>"Windows default (Speakers)", live device names, "Headphones (not available)" when unplugged.</p></div></li>
+  <li><div class="when">Tasks 3–4</div><div class="body"><h3>Device list and the relay</h3><p>List playback devices; copy the Bluetooth stream to the chosen device with WASAPI, letting Windows convert formats.</p></div></li>
+  <li><div class="when">Task 5</div><div class="body"><h3>Wiring</h3><p>Start/stop the relay as the playing source or its device changes, own the mute, keep volume and the silence fix working.</p></div></li>
+  <li><div class="when">Task 6</div><div class="body"><h3>Dropdown, credits, version</h3><p>An Output dropdown under volume, "v0.2.0 · Credits" footer, version bump.</p></div></li>
+  <li><div class="when">Task 7</div><div class="body"><h3>Docs, reviews, release</h3><p>README and design record, UX + design + code reviews, tag v0.2.0, your hardware checklist.</p></div></li>
+</ol>
+
+<div class="sec-head"><span class="num">02</span><h2 id="risks">Risks</h2></div>
+<div class="table-wrap"><table>
+  <thead><tr><th>Risk</th><th>Severity</th><th>Mitigation</th></tr></thead>
+  <tbody>
+    <tr><td>Capturing the hidden A2DP SNK endpoint behaves differently than expected on your driver.</td><td><span class="pill high">High</span></td><td>Windows default stays the default and untouched; the relay is opt-in per source and logged.</td></tr>
+    <tr><td>A crash while relaying leaves the source muted.</td><td><span class="pill med">Med</span></td><td>Every connect on Windows default unmutes the session.</td></tr>
+    <tr><td>Extra delay noticeable on video.</td><td><span class="pill low">Low</span></td><td>30 ms render buffer; Windows default has no added delay.</td></tr>
+  </tbody>
+</table></div>
+
+<footer class="sources">Sources: approved spec section "Output device per source", v2 troubleshooting notes · generated 2026-12-12</footer>
