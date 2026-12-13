@@ -1,6 +1,8 @@
 use crate::pipe::{Pipe, target_frames};
+use crate::settings::RelayTuning;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -22,6 +24,7 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 const SUBTYPE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 const SUBTYPE_PCM: GUID = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
 const STALL: Duration = Duration::from_secs(2);
+const REPORT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sample {
@@ -76,14 +79,71 @@ struct Stream {
     event: Event,
     format: Format,
     period: u32,
-    low_latency: bool,
+    engine_periods: Option<[u32; 4]>,
 }
 
 struct Shared {
     volume: AtomicU8,
     stalled: AtomicBool,
     failed: AtomicBool,
-    latency: AtomicU32,
+    report: Mutex<Option<(String, bool)>>,
+}
+
+struct Window {
+    started: Instant,
+    wakes: u32,
+    queue_sum: f64,
+    queue_min: usize,
+    queue_max: usize,
+    buffer_sum: f64,
+    buffer_min: u32,
+    empties: u32,
+    dropouts_at_start: u32,
+    packets: u32,
+    largest_packet: u32,
+    longest_gap: Duration,
+}
+
+impl Window {
+    fn new(dropouts: u32) -> Window {
+        Window {
+            started: Instant::now(),
+            wakes: 0,
+            queue_sum: 0.0,
+            queue_min: usize::MAX,
+            queue_max: 0,
+            buffer_sum: 0.0,
+            buffer_min: u32::MAX,
+            empties: 0,
+            dropouts_at_start: dropouts,
+            packets: 0,
+            largest_packet: 0,
+            longest_gap: Duration::ZERO,
+        }
+    }
+
+    fn report(&self, capture_ms: f32, rate: u32, dropouts: u32) -> (String, bool) {
+        let ms = |frames: f64| frames * 1000.0 / f64::from(rate);
+        let wakes = f64::from(self.wakes.max(1));
+        let (queue, buffer) = (ms(self.queue_sum / wakes), ms(self.buffer_sum / wakes));
+        let dropouts = dropouts - self.dropouts_at_start;
+        let text = format!(
+            "relay: about {:.1} ms (capture {:.1} + queue {:.1} [{:.1}-{:.1}] + buffer {:.1} [min {:.1}]), {} queue dropouts, {} buffer empties, {} packets (largest {} frames, longest gap {:.1} ms)",
+            f64::from(capture_ms) + queue + buffer,
+            capture_ms,
+            queue,
+            ms(self.queue_min.min(self.queue_max) as f64),
+            ms(self.queue_max as f64),
+            buffer,
+            ms(f64::from(self.buffer_min.min(u32::MAX - 1))),
+            dropouts,
+            self.empties,
+            self.packets,
+            self.largest_packet,
+            self.longest_gap.as_secs_f64() * 1000.0,
+        );
+        (text, dropouts > 0 || self.empties > 0)
+    }
 }
 
 pub struct Relay {
@@ -95,17 +155,17 @@ pub struct Relay {
 }
 
 impl Relay {
-    pub fn start(capture_id: &str, render_id: &str, volume: u8) -> Result<Relay> {
+    pub fn start(capture_id: &str, render_id: &str, volume: u8, tuning: RelayTuning) -> Result<Relay> {
         let shared = Arc::new(Shared {
             volume: AtomicU8::new(volume),
             stalled: AtomicBool::new(false),
             failed: AtomicBool::new(false),
-            latency: AtomicU32::new(0),
+            report: Mutex::new(None),
         });
         let stop = Arc::new(Event::new(true)?);
         let (tx, rx) = mpsc::channel();
         let (capture_id, render, thread_shared, thread_stop) = (capture_id.to_string(), render_id.to_string(), shared.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(&capture_id, &render, &thread_shared, &thread_stop, tx));
+        let thread = std::thread::spawn(move || run(&capture_id, &render, tuning, &thread_shared, &thread_stop, tx));
         match rx.recv() {
             Ok(Ok(info)) => Ok(Relay { render_id: render_id.to_string(), info, stop, shared, thread: Some(thread) }),
             Ok(Err(e)) => {
@@ -136,8 +196,8 @@ impl Relay {
         self.shared.failed.load(Ordering::Relaxed)
     }
 
-    pub fn latency_ms(&self) -> f32 {
-        f32::from_bits(self.shared.latency.load(Ordering::Relaxed))
+    pub fn take_report(&self) -> Option<(String, bool)> {
+        self.shared.report.try_lock().ok()?.take()
     }
 }
 
@@ -188,10 +248,24 @@ fn open(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<Stream> {
         (plain, frames)
     };
     unsafe { client.SetEventHandle(event.0) }?;
-    Ok(Stream { client, event, format, period, low_latency: low_latency.is_ok() })
+    let engine_periods = low_latency.is_ok().then_some([default, fundamental, min, max]);
+    Ok(Stream { client, event, format, period, engine_periods })
 }
 
-fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
+fn describe(stream: &Stream) -> String {
+    let f = &stream.format;
+    let mode = match stream.engine_periods {
+        Some([default, fundamental, min, max]) => format!("low latency, engine periods default {default} step {fundamental} min {min} max {max}"),
+        None => "default mode".to_string(),
+    };
+    format!("{} Hz {} ch period {} ({mode})", f.rate, f.channels, stream.period)
+}
+
+fn frames(ms: f32, rate: u32) -> usize {
+    (ms.max(0.0) * rate as f32 / 1000.0).round() as usize
+}
+
+fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -220,23 +294,19 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
     let (cf, rf) = (&capture.format, &render.format);
     let total = unsafe { render.client.GetBufferSize() }.unwrap_or(0);
     let capture_out = (u64::from(capture.period) * u64::from(rf.rate) / u64::from(cf.rate.max(1))) as usize;
-    let target = target_frames(capture_out, render.period as usize);
-    let ahead = (2 * render.period).min(total);
+    let target = tuning.queue_ms.map_or_else(|| target_frames(capture_out, render.period as usize), |ms| frames(ms, rf.rate).max(1));
+    let ahead = tuning.buffer_ms.map_or(2 * render.period, |ms| frames(ms, rf.rate).max(1) as u32).min(total);
     let _ = ready.send(Ok(format!(
-        "capture {} Hz {} ch period {} ({}), render {} Hz {} ch period {} buffer {} ({}), queue target {target}",
-        cf.rate,
-        cf.channels,
-        capture.period,
-        if capture.low_latency { "low latency" } else { "default" },
-        rf.rate,
-        rf.channels,
-        render.period,
-        total,
-        if render.low_latency { "low latency" } else { "default" }
+        "capture {}, render {} buffer {total}, queue target {target}, filled {ahead} ahead",
+        describe(&capture),
+        describe(&render)
     )));
+    let capture_ms = capture.period as f32 * 1000.0 / cf.rate as f32;
     let mut pipe = Pipe::new(cf.rate, cf.channels, rf.rate, rf.channels, target);
     let mut applied_volume = u8::MAX;
     let mut last_capture = Instant::now();
+    let mut window = Window::new(0);
+    let mut filled_once = false;
     let mut scratch: Vec<f32> = Vec::with_capacity(8192);
     let handles = [stop.0, capture.event.0, render.event.0];
     loop {
@@ -250,12 +320,15 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
             break;
         }
         if waited.0 == WAIT_OBJECT_0.0 + 1 {
+            window.longest_gap = window.longest_gap.max(last_capture.elapsed());
             last_capture = Instant::now();
             while unsafe { cap.GetNextPacketSize() }.unwrap_or(0) > 0 {
                 let (mut data, mut frames, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 if unsafe { cap.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }.is_err() {
                     break;
                 }
+                window.packets += 1;
+                window.largest_packet = window.largest_packet.max(frames);
                 let count = frames as usize * cf.channels as usize;
                 scratch.clear();
                 if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
@@ -275,6 +348,9 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
             shared.failed.store(true, Ordering::Relaxed);
             break;
         };
+        if waited.0 == WAIT_OBJECT_0.0 + 2 && padding == 0 && filled_once {
+            window.empties += 1;
+        }
         let fill = ahead.saturating_sub(padding);
         if fill > 0 {
             let Ok(buffer) = (unsafe { ren.GetBuffer(fill) }) else {
@@ -294,9 +370,23 @@ fn run(capture_id: &str, render_id: &str, shared: &Shared, stop: &Event, ready: 
                 }
             }
             let _ = unsafe { ren.ReleaseBuffer(fill, 0) };
+            filled_once = true;
         }
-        let seconds = capture.period as f32 / cf.rate as f32 + (pipe.queued_frames() as f32 + (padding + fill) as f32) / rf.rate as f32;
-        shared.latency.store((seconds * 1000.0).to_bits(), Ordering::Relaxed);
+        let queued = pipe.queued_frames();
+        window.wakes += 1;
+        window.queue_sum += queued as f64;
+        window.queue_min = window.queue_min.min(queued);
+        window.queue_max = window.queue_max.max(queued);
+        window.buffer_sum += f64::from(padding + fill);
+        window.buffer_min = window.buffer_min.min(padding);
+        if window.started.elapsed() >= REPORT {
+            let report = window.report(capture_ms / 2.0, rf.rate, pipe.underruns());
+            if let Ok(mut slot) = shared.report.try_lock() {
+                let trouble = report.1 || slot.as_ref().is_some_and(|(_, t)| *t);
+                *slot = Some((report.0, trouble));
+            }
+            window = Window::new(pipe.underruns());
+        }
     }
     unsafe {
         let _ = capture.client.Stop();

@@ -12,6 +12,21 @@ pub struct Settings {
     pub fix_silence: bool,
     pub last_device: Option<String>,
     pub devices: BTreeMap<String, DeviceSettings>,
+    #[serde(skip_serializing_if = "RelayTuning::is_unset")]
+    pub relay: RelayTuning,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct RelayTuning {
+    pub queue_ms: Option<f32>,
+    pub buffer_ms: Option<f32>,
+}
+
+impl RelayTuning {
+    fn is_unset(&self) -> bool {
+        *self == RelayTuning::default()
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -38,6 +53,7 @@ impl Default for Settings {
             fix_silence: true,
             last_device: None,
             devices: BTreeMap::new(),
+            relay: RelayTuning::default(),
         }
     }
 }
@@ -148,6 +164,17 @@ mod tests {
         let path = dir.join("settings.json");
         fs::write(&path, r#"{"devices":{"fire":{"name":"TV","blocked":false,"volume":70}}}"#).unwrap();
         assert_eq!(load(&path).devices["fire"].output, None);
+    }
+
+    #[test]
+    fn relay_tuning_is_read_but_not_written_unless_set() {
+        let dir = temp_dir("relay-tuning");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"relay":{"queue_ms":8.5,"buffer_ms":10}}"#).unwrap();
+        let loaded = load(&path);
+        assert_eq!((loaded.relay.queue_ms, loaded.relay.buffer_ms), (Some(8.5), Some(10.0)));
+        save(&path, &Settings::default()).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("relay"));
     }
 
     #[test]

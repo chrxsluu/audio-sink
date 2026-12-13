@@ -2,6 +2,15 @@
 
 What changed in each release of audio-sink. The section for a version becomes its GitHub release notes.
 
+## [0.2.1] - 2026-12-13
+
+### Added
+- When a device plays through a chosen output, the log gets a line every 5 seconds while the popup is open: the estimated delay, how full the buffers are, and any dropouts. A line is also written whenever a dropout happens, even with the popup closed.
+- Two optional settings for testing smaller buffers, set by hand in `settings.json` (`"relay": {"queue_ms": 10, "buffer_ms": 10}`) and read when audio-sink starts. Leave them out to use the defaults.
+
+### Changed
+- The relay's start line in the log lists the full range of audio periods each device supports.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
@@ -62,6 +71,7 @@ First release: a Rust rewrite of AudioPlaybackConnector that lives in the tray.
 - Start with Windows.
 - audio-sink never shows a Windows notification.
 
+[0.2.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.1
 [0.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.2.0
 [0.1.5]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.5
 [0.1.4]: https://github.com/chrxsluu/audio-sink/releases/tag/v0.1.4

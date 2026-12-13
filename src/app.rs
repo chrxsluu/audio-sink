@@ -137,11 +137,11 @@ pub fn spawn_engine(
                 }
             }
             w.publish();
+            w.log_relay();
             wakes += 1;
             if window.elapsed() >= Duration::from_secs(5) {
                 if w.visible {
-                    let relay = w.relay.as_ref().map_or(String::new(), |(_, r)| format!(", relay latency {:.1} ms", r.latency_ms()));
-                    system::log(&format!("engine: {wakes} wakes in 5 s{relay}"));
+                    system::log(&format!("engine: {wakes} wakes in 5 s"));
                 }
                 (wakes, window) = (0, Instant::now());
             }
@@ -252,7 +252,7 @@ impl Worker {
             if !retrying {
                 self.audio.set_mute(&device, true);
             }
-            match Relay::start(&capture, &render, volume) {
+            match Relay::start(&capture, &render, volume, self.engine.settings().relay) {
                 Ok(relay) => {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
@@ -411,6 +411,15 @@ impl Worker {
             system::log(&format!("audio {:?} {:?}", decision.event, self.sample));
         }
         decision.next_wake
+    }
+
+    fn log_relay(&self) {
+        if let Some((_, relay)) = &self.relay
+            && let Some((text, trouble)) = relay.take_report()
+            && (self.visible || trouble)
+        {
+            system::log(&text);
+        }
     }
 
     fn meter(&mut self) {

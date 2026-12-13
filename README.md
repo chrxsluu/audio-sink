@@ -36,7 +36,7 @@ Click the tray icon to open the popup:
 Under the volume slider, **Output** sets where that device's sound comes out. Each device remembers its own choice.
 
 - **Windows default** plays through whatever Windows uses for sound. It adds no delay.
-- Pick a specific device, such as headphones, and audio-sink plays that device's sound there itself, leaving everything else on your PC where it was. This adds some delay, usually 10 to 25 ms depending on the devices, and the log shows the measured amount while the popup is open. If the device stops responding, the sound goes back to Windows default and the Output field says so; audio-sink tries the device again after 30 seconds, or right away when you press Restart audio.
+- Pick a specific device, such as headphones, and audio-sink plays that device's sound there itself, leaving everything else on your PC where it was. This adds some delay: 30 to 40 ms on the devices tested so far, and work to lower it is ongoing. While the popup is open, the log shows the delay every 5 seconds. If the device stops responding, the sound goes back to Windows default and the Output field says so; audio-sink tries the device again after 30 seconds, or right away when you press Restart audio.
 
 If the chosen device is unplugged, the sound moves to Windows default until it's back. The choice is kept.
 

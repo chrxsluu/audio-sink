@@ -22,6 +22,7 @@ pub struct Pipe {
     smoothed: f64,
     integral: f64,
     primed: bool,
+    underruns: u32,
 }
 
 impl Pipe {
@@ -41,6 +42,7 @@ impl Pipe {
             smoothed: target_frames as f64,
             integral: 0.0,
             primed: false,
+            underruns: 0,
         }
     }
 
@@ -91,6 +93,7 @@ impl Pipe {
         }
         if self.queued_frames() < need {
             self.primed = false;
+            self.underruns += 1;
         }
         for frame in out.chunks_exact_mut(self.out_channels) {
             let (l, r) = if self.queue.len() >= 2 {
@@ -105,6 +108,10 @@ impl Pipe {
             }
         }
         self.correct_drift();
+    }
+
+    pub fn underruns(&self) -> u32 {
+        self.underruns
     }
 
     pub fn queued_frames(&self) -> usize {
@@ -212,30 +219,69 @@ mod tests {
         assert!(levels.iter().all(|q| *q < 2.0 * target as f64), "queue grew");
     }
 
-    #[test]
-    fn bursty_capture_does_not_underrun() {
-        let target = target_frames(480, 128);
-        let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
-        let (mut fed, mut k, mut t_out, mut seed) = (0usize, 0u32, 0f64, 1u32);
-        let mut underruns = 0;
-        for step in 0..(10 * 48_000 / 128) {
-            t_out += 128.0 / 48_000.0;
-            loop {
-                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                let late = f64::from(seed >> 16 & 0x3ff) / 1023.0 * 0.001;
-                if f64::from(k) * 0.01 + late > t_out {
-                    break;
-                }
-                p.push(&tone(48_000, 2, 480, fed, 440.0));
-                fed += 480;
-                k += 1;
+    fn simulate(in_rate: u32, packet: usize, out_rate: u32, period: usize, seconds: f64) -> (u32, u32) {
+        let capture_out = packet * out_rate as usize / in_rate as usize;
+        let mut p = Pipe::new(in_rate, 2, out_rate, 2, target_frames(capture_out, period));
+        let ahead = 2 * period;
+        let (mut seed, mut fed) = (7u32, 0usize);
+        let mut jitter = |max: f64| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            f64::from(seed >> 16 & 0x3ff) / 1023.0 * max
+        };
+        let (packet_s, period_s) = (packet as f64 / f64::from(in_rate), period as f64 / f64::from(out_rate));
+        let (mut next_capture, mut next_render) = (jitter(0.001), period_s + jitter(0.0005));
+        let (mut padding, mut last, mut starved) = (0f64, 0f64, 0u32);
+        let mut buf = vec![0.0; ahead * 2];
+        let (mut warm, mut base) = (false, 0);
+        while last < seconds {
+            let capture = next_capture <= next_render;
+            let now = if capture { next_capture } else { next_render };
+            padding -= (now - last) * f64::from(out_rate);
+            if padding < 0.0 && warm {
+                starved += 1;
             }
-            if step > 48_000 / 128 && p.queued_frames() < 128 {
-                underruns += 1;
+            padding = padding.max(0.0);
+            last = now;
+            if capture {
+                p.push(&tone(in_rate, 2, packet, fed, 440.0));
+                fed += packet;
+                next_capture = (fed / packet) as f64 * packet_s + jitter(0.001);
+            } else {
+                next_render += period_s;
+                next_render = next_render.max(now) + jitter(0.0005);
             }
-            p.pull(&mut [0.0; 256]);
+            let fill = ahead.saturating_sub(padding as usize);
+            p.pull(&mut buf[..fill * 2]);
+            padding += fill as f64;
+            if now > 1.0 && !warm {
+                warm = true;
+                base = p.underruns();
+            }
         }
-        assert_eq!(underruns, 0);
+        (p.underruns() - base, starved)
+    }
+
+    #[test]
+    fn bluetooth_packets_into_a_44k_device_play_without_dropouts() {
+        assert_eq!(simulate(44_100, 441, 44_100, 309, 20.0), (0, 0));
+    }
+
+    #[test]
+    fn bluetooth_packets_into_a_48k_device_play_without_dropouts() {
+        assert_eq!(simulate(44_100, 441, 48_000, 336, 20.0), (0, 0));
+    }
+
+    #[test]
+    fn an_empty_queue_counts_one_dropout() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, 128);
+        p.push(&tone(48_000, 2, 512, 0, 440.0));
+        let mut buf = vec![0.0; 256];
+        while p.queued_frames() >= 128 {
+            p.pull(&mut buf);
+        }
+        p.pull(&mut buf);
+        p.pull(&mut buf);
+        assert_eq!(p.underruns(), 1);
     }
 
     #[test]
