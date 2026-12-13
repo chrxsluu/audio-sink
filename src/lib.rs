@@ -2,6 +2,7 @@ pub mod audio_id;
 pub mod dither;
 pub mod engine;
 pub mod geometry;
+pub mod icon;
 pub mod pipe;
 pub mod recovery;
 pub mod settings;

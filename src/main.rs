@@ -121,6 +121,7 @@ mod windows_main {
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title("audio-sink")
+                .with_icon(egui::IconData { rgba: audio_sink::icon::app_rgba(64), width: 64, height: 64 })
                 .with_inner_size([theme::WIDTH, 420.0])
                 .with_decorations(false)
                 .with_resizable(false)

@@ -4,6 +4,10 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- feat: audio-sink has its own icon, "the sink": a speaker receiving sound waves, in the app's black-and-white dithered style. It shows on the exe, in the Start menu, Task Manager and Alt+Tab, and the tray icon uses the same mark.
+
 ## [0.2.4] - 2026-12-13
 
 - bugfix: the loudness band shows quiet sound. Its height now follows decibels over a 60 dB range instead of the raw level, so a source playing well below full scale no longer looks like silence.

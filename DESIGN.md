@@ -172,6 +172,7 @@ Dotted, square and quiet until touched.
 - **Hover / Focus:** border turns solid 1px; focus adds the 2px ring 3px outside. No transition.
 - **Busy:** fills with Ink White and the label turns black ("Restarting…"). It is disabled and has no border.
 - **Icon button:** 28px square with the same border behaviour. It holds a painter-drawn gear or back chevron, never a font glyph.
+- **App and tray mark ("the sink"):** a speaker on the right facing left, with sound waves arriving from the left. The nearest wave is solid and the next ones fade through 50% and 25% dither. It is drawn in code (`src/icon.rs`) and mirrors exactly top to bottom. The app icon puts it on a black tile with a dotted 1px edge (48px and up); at 32px and below it keeps two thin waves and drops the edge. The tray uses the mark without a tile, in white or black to suit the taskbar: the speaker alone when idle, waves while playing, plus the amber and red status badges.
 
 ### Text Link
 - **Style:** Body in Mute Grey with a solid 1px underline 1.5px below the text. It turns Ink White on hover or focus. Used for row actions ("Switch", "Connect") and settings actions.

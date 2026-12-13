@@ -186,17 +186,13 @@ fn light_taskbar() -> bool {
 pub fn icon_rgba(state: TrayState, size: usize, ink: [u8; 3]) -> Vec<u8> {
     let mut px = vec![0u8; size * size * 4];
     let s = size as f32 / 16.0;
+    let mark = crate::icon::ink(size, state == TrayState::Playing);
     for py in 0..size {
         for pxi in 0..size {
             let (x, y) = ((pxi as f32 + 0.5) / s, (py as f32 + 0.5) / s);
-            let body = (1.5..4.5).contains(&x) && (6.0..10.0).contains(&y);
-            let t = (x - 4.5) / 4.5;
-            let cone = (4.5..9.0).contains(&x) && y >= 6.0 - 4.0 * t && y <= 10.0 + 4.0 * t;
-            let d = ((x - 9.0).powi(2) + (y - 8.0).powi(2)).sqrt();
-            let arc = x > 10.0 && ((2.6..3.8).contains(&d) || (5.0..6.2).contains(&d)) && (y - 8.0).abs() < (x - 9.0) * 1.2;
             let badge = ((x - 12.5).powi(2) + (y - 12.5).powi(2)).sqrt();
             let mut color = None;
-            if body || cone || (state == TrayState::Playing && arc) {
+            if mark[py * size + pxi] {
                 color = Some(ink);
             }
             match state {
