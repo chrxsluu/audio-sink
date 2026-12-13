@@ -10,7 +10,11 @@ use crate::win::{Emit, system};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+
+const METER_INTERVAL: Duration = Duration::from_millis(50);
+const HISTORY: usize = 170;
 
 pub enum Msg {
     Input(Input),
@@ -38,6 +42,8 @@ struct Worker {
     sample: Sample,
     volume_applied: bool,
     radio_checked: Instant,
+    visible: bool,
+    history: VecDeque<f32>,
     manual: bool,
     path: std::path::PathBuf,
     snapshot: Arc<Mutex<Snapshot>>,
@@ -71,6 +77,8 @@ pub fn spawn_engine(
             sample: Sample::default(),
             volume_applied: false,
             radio_checked: Instant::now(),
+            visible: false,
+            history: VecDeque::new(),
             manual: false,
             path: settings::data_dir().join("settings.json"),
             snapshot,
@@ -80,7 +88,8 @@ pub fn spawn_engine(
         w.input(Input::Startup);
         let mut next_sample = Instant::now();
         loop {
-            let wait = next_sample.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
+            let meter_due = if w.visible && w.engine.playing().is_some() { METER_INTERVAL } else { crate::recovery::SAMPLE_INTERVAL };
+            let wait = next_sample.saturating_duration_since(Instant::now()).min(meter_due);
             match rx.recv_timeout(wait) {
                 Ok(Msg::Input(i)) => w.input(i),
                 Ok(Msg::Ui(cmd)) => {
@@ -94,6 +103,8 @@ pub fn spawn_engine(
             if Instant::now() >= next_sample {
                 w.input(Input::Tick);
                 next_sample = Instant::now() + w.sample();
+            } else if w.visible {
+                w.meter();
             }
             w.publish();
         }
@@ -120,6 +131,7 @@ impl Worker {
             self.audio.set_mute(&left, false);
         }
         if self.tracker.id().map(str::to_string) != before {
+            self.history.clear();
             self.sample = Sample::default();
             self.volume_applied = false;
         }
@@ -154,7 +166,6 @@ impl Worker {
             UiCommand::Switch(id) => Input::Switch { id },
             UiCommand::Connect(id) => Input::Connect { id },
             UiCommand::TurnOff(id) => Input::TurnOff { id },
-            UiCommand::TurnOn(id) => Input::TurnOn { id },
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
                 Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence }
@@ -180,6 +191,11 @@ impl Worker {
                 std::process::exit(0);
             }
             UiCommand::Close => return false,
+            UiCommand::Visible(visible) => {
+                self.visible = visible;
+                self.history.clear();
+                return false;
+            }
         };
         self.input(input);
         false
@@ -194,6 +210,9 @@ impl Worker {
         let manual = std::mem::take(&mut self.manual);
         let Some(id) = self.tracker.id().map(str::to_string) else { return crate::recovery::SAMPLE_INTERVAL };
         self.sample = self.audio.sample(&id);
+        if self.visible {
+            self.push_level(self.sample.peak);
+        }
         if !self.volume_applied && self.sample.session_found {
             let volume = self.engine.settings().devices.get(&id).map_or(100, |d| d.volume);
             self.volume_applied = self.audio.set_volume(&id, volume);
@@ -215,9 +234,24 @@ impl Worker {
         decision.next_wake
     }
 
+    fn meter(&mut self) {
+        if let Some(id) = self.tracker.id().map(str::to_string) {
+            let peak = self.audio.peak(&id);
+            self.push_level(peak);
+        }
+    }
+
+    fn push_level(&mut self, peak: f32) {
+        if self.history.len() == HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(peak);
+    }
+
     fn publish(&mut self) {
         let audio = self.tracker.recovery().map_or_else(AudioState::default, |r| AudioState {
             peak: self.sample.peak,
+            history: self.history.iter().copied().collect(),
             is_streaming: self.sample.is_streaming,
             heard_audio: r.heard_audio(),
             restarting: r.restarting(),

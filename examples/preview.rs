@@ -7,15 +7,9 @@ fn row(id: &str, name: &str, off: bool, playing: bool) -> Row {
     Row {
         id: id.into(),
         name: name.into(),
-        status: if off { "off" } else { "ready" }.into(),
-        tone: if off { Tone::Problem } else { Tone::Normal },
-        action: if off {
-            RowAction::TurnOn
-        } else if playing {
-            RowAction::Switch
-        } else {
-            RowAction::Connect
-        },
+        status: if off { "turned off" } else { "" }.into(),
+        tone: Tone::Normal,
+        action: if playing { RowAction::Switch } else { RowAction::Connect },
     }
 }
 
@@ -24,12 +18,19 @@ fn status(text: &str, tone: Tone, chip: bool) -> Status {
 }
 
 fn current(st: Status, peak: f32, busy: bool) -> Screen {
+    let history = (0..170u32)
+        .map(|i| {
+            let noise = (i.wrapping_mul(2654435761) >> 16) as f32 / 65535.0;
+            let envelope = 0.35 + 0.65 * ((i as f32) / 23.0).sin().abs();
+            if (60..80).contains(&i) { 0.0 } else { peak * envelope * (0.3 + 0.7 * noise) }
+        })
+        .collect();
     Screen::Current {
         id: "fire".into(),
         name: "Living Room TV".into(),
         volume: 70,
         status: st,
-        peak,
+        history,
         restart_busy: busy,
         rows: vec![row("phone", "Phone", false, true), row("tab", "Tablet", true, true)],
     }
@@ -50,7 +51,7 @@ fn states() -> Vec<(&'static str, Screen, bool)> {
         ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false),
         ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false),
         ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false),
-        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is off here.", Tone::Normal, false)), rows: idle_rows }, false),
+        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is turned off.", Tone::Normal, false)), rows: idle_rows }, false),
         ("Bluetooth off", Screen::NoBluetooth, false),
         ("No devices", Screen::NoDevices, false),
         ("Settings", Screen::NoDevices, true),
@@ -128,7 +129,6 @@ fn main() -> eframe::Result {
                 .iter()
                 .map(|(_, _, settings)| {
                     let mut p = Popup::default();
-                    p.animate = false;
                     if *settings {
                         p.open_settings();
                     }

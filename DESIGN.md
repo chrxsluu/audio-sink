@@ -112,11 +112,11 @@ A 1-bit palette: black and white do the work, one grey recedes, and three signal
 - **Signal Amber** (signal-amber): "in progress" (resuming, reconnecting, switching, silent and restarting). Status words appear bold beside a dotted ring. Contrast on black is 11.5:1.
 
 ### Tertiary
-- **Fault Red** (fault-red): "off or problem" (a device turned off, still silent after 3 restarts, Bluetooth off). Status words appear bold beside a cross, and the Bluetooth-off heading uses it. Contrast on black is 7.0:1.
+- **Fault Red** (fault-red): a problem that needs the owner (still silent after 3 restarts, Bluetooth off). Status words appear bold beside a cross, and the Bluetooth-off heading uses it. A device the owner turned off is not a problem and stays grey. Contrast on black is 7.0:1.
 
 ### Neutral
 - **Black Ground** (black-ground): the panel, every control's resting fill, the meter's unlit cells, and text on the chip and the busy button.
-- **Mute Grey** (mute-grey): normal-tone status ("ready", "quiet", "connected, idle"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
+- **Mute Grey** (mute-grey): normal-tone status ("turned off", "quiet", "connected, idle"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
 - **Paper Chip** (paper-chip): the fill of the PLAYING chip only. Black text on it is 17.9:1.
 
 ### Named Rules
@@ -174,7 +174,7 @@ Dotted, square and quiet until touched.
 - **Icon button:** 28px square with the same border behaviour. It holds a painter-drawn gear or back chevron, never a font glyph.
 
 ### Text Link
-- **Style:** Body in Mute Grey with a solid 1px underline 1.5px below the text. It turns Ink White on hover or focus. Used for row actions ("Switch", "Connect", "Turn on") and settings actions.
+- **Style:** Body in Mute Grey with a solid 1px underline 1.5px below the text. It turns Ink White on hover or focus. Used for row actions ("Switch", "Connect") and settings actions.
 
 ### Chips
 - **Style:** PLAYING in Chip type, black on Paper Chip, 6px by 1px padding, square. It leads the status line and is never interactive.
@@ -185,15 +185,15 @@ Dotted, square and quiet until touched.
 
 ### Status Line (signature)
 Optional chip, then the tone mark, then the words in the tone's colour and weight. The marks are painted: the progress ring is eight 1.1px dots on a 4.5px radius; the problem cross is two 1.6px strokes. The copy is short and plain, mostly lowercase:
-- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", row "ready", "{name} is off here."
+- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", row "turned off", "{name} is turned off."
 - **Progress:** "switching to {name}", "SILENT restarting (n/3)", "reconnecting (try n)", "resuming"
-- **Problem:** "still silent after 3 restarts", row "off", the "Bluetooth is off" heading
+- **Problem:** "still silent after 3 restarts", the "Bluetooth is off" heading
 
 ### Device Row (signature)
-Name in Body Ink White on the left. On the right are the status (tone rules apply) and the underlined action. Rows sit between full-width dotted rules with 8px above and below.
+Name in Body Ink White on the left. On the right are the status ("turned off" in Mute Grey, or nothing) and one underlined action: "Switch" while something plays, otherwise "Connect". Rows sit between full-width dotted rules with 8px above and below.
 
 ### Meter (signature)
-The 18px Bayer band. Lit density follows the decaying peak level and fades from left to right with a slow sine ripple. When connected but silent, only every other cell of the bottom row is lit, a dotted baseline. When nothing is connected the band is black. It is the only motion in the system; all other style animation time is zero.
+The 18px band is a scrolling loudness history: 170 columns of 2px, newest on the right, sampled about 20 times a second while the popup is open. Each column's height is the loudness (square-root scale), and its top cell is Bayer-dithered. Silence is a dotted baseline (every other cell of the bottom row). When nothing is connected the band is black. It is the only motion in the system, and it moves only because sound does; all other style animation time is zero.
 
 ## Do's and Don'ts
 

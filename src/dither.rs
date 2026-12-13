@@ -4,16 +4,21 @@ const BAYER: [u8; 64] = [
     61, 29, 53, 21,
 ];
 
-pub fn meter_mask(width: usize, height: usize, level: f32, t: f32) -> Vec<bool> {
+pub fn history_mask(levels: &[f32], width: usize, height: usize) -> Vec<bool> {
     let mut mask = vec![false; width * height];
-    if level <= 0.0 || width == 0 {
-        return mask;
-    }
-    for y in 0..height {
-        for x in 0..width {
-            let v = level * ((1.0 - x as f32 / width as f32) + 0.18 * (x as f32 / 6.0 + t).sin());
+    let shown = &levels[levels.len().saturating_sub(width)..];
+    let offset = width - shown.len();
+    for x in 0..width {
+        let level = if x < offset { 0.0 } else { shown[x - offset].clamp(0.0, 1.0) };
+        let cells = level * height as f32;
+        let full = cells.floor() as usize;
+        for y in 0..height {
+            let from_bottom = height - 1 - y;
             let threshold = (BAYER[(y % 8) * 8 + x % 8] as f32 + 0.5) / 64.0;
-            mask[y * width + x] = v > threshold;
+            mask[y * width + x] = from_bottom < full || (from_bottom == full && cells - full as f32 > threshold);
+        }
+        if full == 0 && cells < 0.5 {
+            mask[(height - 1) * width + x] = x % 2 == 0;
         }
     }
     mask
@@ -24,24 +29,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn meter_silent_is_dark() {
-        for t in [0.0, 1.3, 7.9] {
-            assert!(meter_mask(170, 9, 0.0, t).iter().all(|lit| !lit));
-        }
+    fn history_newest_is_rightmost_and_louder_is_taller() {
+        let (w, h) = (10, 8);
+        let mut levels = vec![0.0; 9];
+        levels.push(1.0);
+        let mask = history_mask(&levels, w, h);
+        assert!((0..h).all(|y| mask[y * w + w - 1]));
+        let column = |x: usize, m: &[bool]| (0..h).filter(|y| m[y * w + x]).count();
+        let ramp = history_mask(&[0.25, 0.5, 0.75], w, h);
+        assert!(column(7, &ramp) < column(8, &ramp) && column(8, &ramp) < column(9, &ramp));
     }
 
     #[test]
-    fn meter_full_lights_left_edge() {
-        let (w, h) = (170, 9);
-        let mask = meter_mask(w, h, 1.0, 0.0);
-        assert_eq!(mask.len(), w * h);
-        assert!((0..h).all(|y| mask[y * w]));
-        assert!((0..h).all(|y| !mask[y * w + w - 1]));
+    fn history_silence_is_a_dotted_floor() {
+        let (w, h) = (10, 8);
+        let mask = history_mask(&[0.0; 10], w, h);
+        assert!((0..h - 1).all(|y| (0..w).all(|x| !mask[y * w + x])));
+        assert_eq!((0..w).filter(|x| mask[(h - 1) * w + x]).count(), w / 2);
     }
 
     #[test]
-    fn meter_density_follows_level() {
-        let lit = |level| meter_mask(170, 9, level, 0.0).iter().filter(|l| **l).count();
-        assert!(lit(0.2) < lit(0.5) && lit(0.5) < lit(1.0));
+    fn history_shorter_than_width_is_floor_on_the_left() {
+        let (w, h) = (10, 8);
+        let mask = history_mask(&[1.0], w, h);
+        assert!((0..h).all(|y| mask[y * w + 9]));
+        assert!((0..h - 1).all(|y| !mask[y * w]));
     }
+
 }

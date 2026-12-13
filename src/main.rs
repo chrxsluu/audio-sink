@@ -25,13 +25,35 @@ mod windows_main {
         shows: Receiver<Show>,
         hwnd: isize,
         focused_once: bool,
+        frames: u32,
+        resizes: u32,
+        window_start: std::time::Instant,
+    }
+
+    impl App {
+        fn hide(&mut self) {
+            self.focused_once = false;
+            popup::hide(self.hwnd);
+            let _ = self.tx.send(Msg::Ui(UiCommand::Visible(false)));
+        }
+
+        fn count_frame(&mut self, resized: bool) {
+            self.frames += 1;
+            self.resizes += u32::from(resized);
+            if self.window_start.elapsed() >= std::time::Duration::from_secs(5) {
+                if self.frames > 150 || self.resizes > 10 {
+                    system::log(&format!("popup busy: {} frames, {} resizes in 5 s", self.frames, self.resizes));
+                }
+                (self.frames, self.resizes, self.window_start) = (0, 0, std::time::Instant::now());
+            }
+        }
     }
 
     impl eframe::App for App {
         fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
             while let Ok(show) = self.shows.try_recv() {
                 self.focused_once = false;
-                self.popup.animate = popup::animations_enabled();
+                let _ = self.tx.send(Msg::Ui(UiCommand::Visible(true)));
                 match show {
                     Show::Main => self.popup.reset(),
                     Show::Settings => self.popup.open_settings(),
@@ -40,7 +62,7 @@ mod windows_main {
             let ctx = ui.ctx().clone();
             if ctx.input(|i| i.viewport().close_requested()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                popup::hide(self.hwnd);
+                self.hide();
             }
             let snapshot = self.snapshot.lock().unwrap().clone();
             let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, VERSION));
@@ -55,15 +77,15 @@ mod windows_main {
                 }
             }
             let ppp = ui.ctx().pixels_per_point();
-            popup::fit(self.hwnd, (response.response.rect.height() * ppp).ceil() as i32);
+            let resized = popup::fit(self.hwnd, (response.response.rect.height() * ppp).ceil() as i32);
+            self.count_frame(resized);
             match ui.ctx().input(|i| i.viewport().focused) {
                 Some(true) => self.focused_once = true,
                 Some(false) if self.focused_once => hide = true,
                 _ => {}
             }
             if hide {
-                self.focused_once = false;
-                popup::hide(self.hwnd);
+                self.hide();
             }
         }
 
@@ -127,7 +149,17 @@ mod windows_main {
                 });
                 std::mem::forget(instance);
                 app::spawn_engine(rx, tx.clone(), settings, snapshot.clone(), tray, cc.egui_ctx.clone());
-                Ok(Box::new(App { popup: Popup::default(), snapshot, tx, shows, hwnd, focused_once: false }))
+                Ok(Box::new(App {
+                    popup: Popup::default(),
+                    snapshot,
+                    tx,
+                    shows,
+                    hwnd,
+                    focused_once: false,
+                    frames: 0,
+                    resizes: 0,
+                    window_start: std::time::Instant::now(),
+                }))
             }),
         )
     }

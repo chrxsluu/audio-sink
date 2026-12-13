@@ -64,6 +64,14 @@ impl Audio {
         sample
     }
 
+    pub fn peak(&mut self, device_id: &str) -> f32 {
+        let (Some(binding), Some(enumerator)) = (self.bindings.get(device_id), enumerator()) else { return 0.0 };
+        let Ok(endpoint) = (unsafe { enumerator.GetDevice(&HSTRING::from(binding.capture_id.as_str())) }) else { return 0.0 };
+        unsafe { endpoint.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None) }
+            .and_then(|m| unsafe { m.GetPeakValue() })
+            .unwrap_or(0.0)
+    }
+
     pub fn set_mute(&mut self, device_id: &str, mute: bool) -> bool {
         self.with_session(device_id, |v| unsafe { v.SetMute(mute, &GUID::zeroed()) }.is_ok())
     }

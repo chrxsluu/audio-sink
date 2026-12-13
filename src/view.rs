@@ -3,6 +3,7 @@ use crate::engine::{Activity, Engine};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AudioState {
     pub peak: f32,
+    pub history: Vec<f32>,
     pub is_streaming: Option<bool>,
     pub heard_audio: bool,
     pub restarting: Option<u8>,
@@ -37,7 +38,6 @@ pub struct Status {
 pub enum RowAction {
     Switch,
     Connect,
-    TurnOn,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -54,7 +54,7 @@ pub enum Screen {
     NoBluetooth,
     NoDevices,
     Nothing { status: Option<Status>, rows: Vec<Row> },
-    Current { id: String, name: String, volume: u8, status: Status, peak: f32, restart_busy: bool, rows: Vec<Row> },
+    Current { id: String, name: String, volume: u8, status: Status, history: Vec<f32>, restart_busy: bool, rows: Vec<Row> },
 }
 
 fn status(text: &str, tone: Tone, chip: bool, a11y: &str) -> Status {
@@ -73,15 +73,9 @@ fn rows(engine: &Engine) -> Vec<Row> {
         .map(|(id, name, blocked)| Row {
             id: id.into(),
             name: name.into(),
-            status: if blocked { "off" } else { "ready" }.into(),
-            tone: if blocked { Tone::Problem } else { Tone::Normal },
-            action: if blocked {
-                RowAction::TurnOn
-            } else if playing.is_some() {
-                RowAction::Switch
-            } else {
-                RowAction::Connect
-            },
+            status: if blocked { "turned off" } else { "" }.into(),
+            tone: Tone::Normal,
+            action: if playing.is_some() { RowAction::Switch } else { RowAction::Connect },
         })
         .collect()
 }
@@ -122,7 +116,7 @@ fn nothing_status(engine: &Engine) -> Option<Status> {
         _ => {
             let last = engine.settings().last_device.as_deref()?;
             let (_, name, blocked) = engine.devices().find(|(d, _, _)| *d == last)?;
-            let line = format!("{name} is off here.");
+            let line = format!("{name} is turned off.");
             blocked.then(|| status(&line, Tone::Normal, false, &line))
         }
     }
@@ -141,7 +135,7 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
             name: name_of(engine, id).into(),
             volume: engine.settings().devices.get(id).map_or(100, |d| d.volume),
             status: current_status(engine, audio),
-            peak: audio.peak,
+            history: audio.history.clone(),
             restart_busy: audio.restarting.is_some() || audio.manual_restart,
             rows: rows(engine),
         },
@@ -259,7 +253,7 @@ mod tests {
         off.step(Input::TurnOff { id: "fire".into() }, Instant::now());
         assert_eq!(
             status(&off, &AudioState::default()),
-            st("Fire TV Stick 4K is off here.", Tone::Normal, false, "Fire TV Stick 4K is off here.")
+            st("Fire TV Stick 4K is turned off.", Tone::Normal, false, "Fire TV Stick 4K is turned off.")
         );
 
         let mut radio = playing();
@@ -278,7 +272,7 @@ mod tests {
             .iter()
             .map(|r| {
                 let (id, name) = r.split_once(':').unwrap();
-                Row { id: id.into(), name: name.into(), status: "ready".into(), tone: Tone::Normal, action: RowAction::Connect }
+                Row { id: id.into(), name: name.into(), status: "".into(), tone: Tone::Normal, action: RowAction::Connect }
             })
             .collect()
     }
@@ -290,7 +284,7 @@ mod tests {
         let Screen::Current { rows, name, volume, .. } = screen(&e, &audible()) else { panic!() };
         assert_eq!((name.as_str(), volume), ("Fire TV Stick 4K", 100));
         let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.status.as_str(), r.tone, r.action)).collect();
-        assert_eq!(got, vec![("phone", "ready", Tone::Normal, RowAction::Switch), ("tab", "off", Tone::Problem, RowAction::TurnOn)]);
+        assert_eq!(got, vec![("phone", "", Tone::Normal, RowAction::Switch), ("tab", "turned off", Tone::Normal, RowAction::Switch)]);
     }
 
     #[test]
@@ -325,7 +319,7 @@ mod tests {
         assert_eq!(tray(&rc, &AudioState::default()), (TrayState::Progress, "audio-sink: reconnecting, try 1".into()));
         let mut off = playing();
         off.step(Input::TurnOff { id: "fire".into() }, t0);
-        assert_eq!(tray(&off, &AudioState::default()).1, "audio-sink: Fire TV Stick 4K is off here.");
+        assert_eq!(tray(&off, &AudioState::default()).1, "audio-sink: Fire TV Stick 4K is turned off.");
         let restarting = AudioState { restarting: Some(1), ..audible() };
         assert_eq!(tray(&playing(), &restarting).0, TrayState::Progress);
         let mut radio = playing();

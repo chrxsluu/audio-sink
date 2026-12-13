@@ -276,7 +276,7 @@
 <li><strong>Switching</strong> (popup "Switch"): open the new device first, close the old one only once the new one is open, and show <code>◌ switching to &lt;name&gt;</code>. If the new one fails, the old one keeps playing.</li>
 <li><strong>Startup:</strong> listen as above, then try <code>OpenAsync()</code> on the last connected device unless it's blocked. If it isn't reachable (e.g. the TV is off), keep listening, with no error state.</li>
 <li><strong>Turn off = disconnect and block.</strong> The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the device uses its own audio output.</li>
-<li><strong>Turn on</strong> (builder-check call): unblocks the device. If nothing is playing, it also connects it. If something is playing, the device just goes back to waiting its turn.</li>
+<li><strong>Connect / Switch on a turned-off device</strong> (owner's decision, 2026-12-12): unblocks it, then connects it, or switches to it if something is playing. There's no separate Turn on button.</li>
 <li><strong>The source goes away</strong> (state goes <code>Closed</code> without the owner asking, e.g. the device turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try <code>OpenAsync()</code> a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the device reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.</li>
 <li><strong>Transient open failures</strong> (<code>UnknownFailure</code>, notably <code>0x8007001F</code>, v2 issue #14): retried within the same short schedule.</li>
 <li><strong>Sleep/resume:</strong> close connections on suspend and restore the previous state on resume (<code>◌ resuming</code>).</li>
@@ -309,7 +309,7 @@
 <li>Black ground, white monospace, 1 px dotted horizontal rules, square corners, no shadows, no transitions.</li>
 <li>Two weights. Mute grey (#9a9a9a) for secondary text.</li>
 <li>Signal colours keep trend's meanings: amber <code>◌</code> (#ffb000) = in progress or waiting (silent and restarting, reconnecting); red <code>×</code> (#f5666e) = off or blocked. A paper-white inverse chip (#ededed on black) = PLAYING.</li>
-<li><strong>Signature: the dither band under the header is a live sound meter.</strong> An ordered 8×8 Bayer dither drawn in 2 px pixels, its density following the measured peak level. It moves while audio really flows and goes flat when silent. The dither is never drawn under text. It holds still when Windows "Show animations" is off.</li>
+<li><strong>Signature: the band under the header is a scrolling loudness history</strong> (owner's decision, 2026-12-12, replacing a decorative wave nobody could read). While the popup is open, loudness is measured about 20 times a second. Each 2 px column is one reading, the newest on the right, and the column's height is the loudness (square-root scale) with an ordered 8×8 Bayer dither on its top edge. Silence is a dotted flat line along the bottom. The history starts empty each time the popup opens, and it is never drawn under text.</li>
 </ul>
 <p>Mockups (approved): <code>mockups/dither-look-v2.html</code> (main popup, three states) and <code>mockups/settings.html</code>; layout wireframes in <code>mockups/popup-shape-v2.html</code>. Where the copy differs (<code>Disconnect</code>, <code>paired</code>, the reconnect hint), this document wins.</p>
 <h3 id="main-popup-left-click-the-tray-icon">Main popup (left-click the tray icon)</h3>
@@ -319,9 +319,9 @@
 <li>Dither sound-meter band.</li>
 <li>The current device in large type (long names truncated with an ellipsis), then the status line.</li>
 <li>Volume slider (dotted track, solid fill, square thumb) and number.</li>
-<li><code>Restart audio</code> and <code>Turn off</code> buttons. ("Turn off" rather than "Disconnect", because the block survives restarts. It pairs with <code>× off</code> / <code>Turn on</code>.)</li>
-<li>"Switch to" rows: each other paired device with its status (<code>ready</code>, <code>× off</code>) and one action (<code>Switch</code>, <code>Turn on</code>). The list scrolls when it's long.</li>
-<li>With nothing playing: "Nothing playing" and every device as a row (<code>Connect</code> / <code>Turn on</code>).</li>
+<li><code>Restart audio</code> and <code>Turn off</code> buttons. ("Turn off" rather than "Disconnect", because the block survives restarts. A turned-off device's row says <code>turned off</code>.)</li>
+<li>"Switch to" rows: each other paired device, <code>turned off</code> (grey) if it's blocked and no status otherwise, and one action, <code>Switch</code>. The list scrolls when it's long.</li>
+<li>With nothing playing: "Nothing playing" and every device as a row, each with <code>Connect</code>.</li>
 </ol>
 <p>States and their copy (a status line and the button that fixes it; none of them may fall back to the PLAYING screen):</p>
 <div class="table-wrap"><table>
@@ -379,9 +379,9 @@
 <td>device rows</td>
 </tr>
 <tr>
-<td>A device is blocked</td>
-<td><code>&lt;name&gt; is off here.</code> (built from the device name, no guess about the TV)</td>
-<td><code>Turn on</code></td>
+<td>The last device is turned off</td>
+<td><code>&lt;name&gt; is turned off.</code> (built from the device name)</td>
+<td><code>Connect</code> on its row</td>
 </tr>
 <tr>
 <td>Bluetooth off or no adapter</td>
@@ -418,7 +418,7 @@
 <li>Module layout, threading model (WinRT async vs. a worker thread), and how the popup window is created, kept warm, hidden, and positioned next to the tray.</li>
 <li>Exact backoff numbers within the shape above.</li>
 <li>Which monospace font ships in the exe (egui's bundled Hack is fine) and the exact type sizes.</li>
-<li>How the dither band maps peak to density (smoothing, decay).</li>
+<li>The exact loudness scale of the history band.</li>
 <li>Log format and rotation size.</li>
 </ul>
 </main>

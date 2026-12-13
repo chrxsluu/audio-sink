@@ -1,7 +1,7 @@
 pub mod glyphs;
 pub mod theme;
 
-use crate::dither::meter_mask;
+use crate::dither::history_mask;
 use crate::settings::Settings;
 use crate::view::{Row, RowAction, Screen, Status, Tone};
 use egui::{
@@ -15,7 +15,6 @@ pub enum UiCommand {
     Switch(String),
     Connect(String),
     TurnOff(String),
-    TurnOn(String),
     SetVolume(String, u8),
     RestartAudio,
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
@@ -23,6 +22,7 @@ pub enum UiCommand {
     OpenLogFolder,
     Quit,
     Close,
+    Visible(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -38,15 +38,12 @@ pub struct Popup {
     page: Page,
     settings_direct: bool,
     clear_focus: bool,
-    level: f32,
-    t: f32,
     meter: Option<TextureHandle>,
-    pub animate: bool,
 }
 
 impl Default for Popup {
     fn default() -> Self {
-        Popup { page: Page::Main, settings_direct: false, clear_focus: false, level: 0.0, t: 0.0, meter: None, animate: true }
+        Popup { page: Page::Main, settings_direct: false, clear_focus: false, meter: None }
     }
 }
 
@@ -103,8 +100,8 @@ impl Popup {
             });
         });
         ui.add_space(10.0);
-        let (peak, live) = if let Screen::Current { peak, .. } = screen { (*peak, true) } else { (0.0, false) };
-        self.meter(ui, peak, live);
+        let history = if let Screen::Current { history, .. } = screen { Some(history.as_slice()) } else { None };
+        self.meter(ui, history);
         ui.add_space(14.0);
         match screen {
             Screen::NoBluetooth => {
@@ -165,22 +162,14 @@ impl Popup {
         }
     }
 
-    fn meter(&mut self, ui: &mut Ui, peak: f32, live: bool) {
+    fn meter(&mut self, ui: &mut Ui, history: Option<&[f32]>) {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 18.0), Sense::hover());
         let full = rect.expand2(vec2(PAD, 0.0));
-        let target = (peak * 1.4).min(1.0);
-        self.level = if self.animate { target.max(self.level * 0.85) } else { target };
-        if self.level < 0.01 {
-            self.level = 0.0;
-        }
-        if self.animate {
-            self.t += ui.input(|i| i.stable_dt).min(0.1) * 4.0;
-        }
         let (w, h) = METER_CELLS;
-        let mut mask = meter_mask(w, h, self.level, self.t);
-        if live && self.level == 0.0 {
-            mask[(h - 1) * w..].iter_mut().step_by(2).for_each(|lit| *lit = true);
-        }
+        let mask = match history {
+            Some(levels) => history_mask(&levels.iter().map(|p| p.sqrt().min(1.0)).collect::<Vec<_>>(), w, h),
+            None => vec![false; w * h],
+        };
         let pixels = mask.iter().map(|lit| if *lit { INK } else { BG }).collect();
         let image = ColorImage::new([w, h], pixels);
         match &mut self.meter {
@@ -190,9 +179,6 @@ impl Popup {
         if let Some(tex) = &self.meter {
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             ui.painter().with_clip_rect(full).image(tex.id(), full, uv, Color32::WHITE);
-        }
-        if self.animate && self.level > 0.0 {
-            ui.ctx().request_repaint();
         }
     }
 
@@ -419,7 +405,6 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                 let action = match row.action {
                     RowAction::Switch => "Switch",
                     RowAction::Connect => "Connect",
-                    RowAction::TurnOn => "Turn on",
                 };
                 let right = 140.0;
                 ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| truncated(ui, &row.name, theme::body(), INK, Role::Label));
@@ -431,14 +416,11 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                         cmds.push(match row.action {
                             RowAction::Switch => UiCommand::Switch(row.id.clone()),
                             RowAction::Connect => UiCommand::Connect(row.id.clone()),
-                            RowAction::TurnOn => UiCommand::TurnOn(row.id.clone()),
                         });
                     }
-                    ui.add_space(4.0);
-                    painted_text(ui, &row.status, tone_font(row.tone), tone_color(row.tone));
-                    if row.tone != Tone::Normal {
-                        let (rect, _) = ui.allocate_exact_size(vec2(12.0, 18.0), Sense::hover());
-                        glyph(ui.painter(), row.tone, rect.center());
+                    if !row.status.is_empty() {
+                        ui.add_space(4.0);
+                        painted_text(ui, &row.status, tone_font(row.tone), tone_color(row.tone));
                     }
                 });
             });

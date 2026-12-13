@@ -16,7 +16,6 @@ pub enum Input {
     Switch { id: String },
     Connect { id: String },
     TurnOff { id: String },
-    TurnOn { id: String },
     SetVolume { id: String, volume: u8 },
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
     Radio { on: bool },
@@ -149,7 +148,7 @@ impl Engine {
                     self.listen_all(&mut fx);
                 }
             }
-            Input::Switch { id } => match self.playing.clone() {
+            Input::Switch { id } => match self.unblock(&id, &mut fx) {
                 Some(from) if from != id => {
                     self.switch_from = Some(from);
                     self.activity = Activity::Switching { to: id.clone() };
@@ -159,6 +158,7 @@ impl Engine {
                 None => self.open(&id, &mut fx),
             },
             Input::Connect { id } => {
+                self.unblock(&id, &mut fx);
                 if self.playing.is_none() {
                     self.open(&id, &mut fx);
                 }
@@ -176,13 +176,6 @@ impl Engine {
                     self.activity = Activity::Idle;
                 }
                 self.listen_all(&mut fx);
-            }
-            Input::TurnOn { id } => {
-                self.settings.devices.entry(id.clone()).or_default().blocked = false;
-                fx.push(Effect::Save);
-                if self.playing.is_none() && self.present.contains_key(&id) {
-                    self.open(&id, &mut fx);
-                }
             }
             Input::SetVolume { id, volume } => {
                 self.settings.devices.entry(id.clone()).or_default().volume = volume;
@@ -282,6 +275,14 @@ impl Engine {
             self.present.iter().map(|(id, name)| (id.as_str(), name.as_str(), self.blocked(id))).collect();
         rows.sort_by_key(|(_, name, _)| name.to_lowercase());
         rows.into_iter()
+    }
+
+    fn unblock(&mut self, id: &str, fx: &mut Vec<Effect>) -> Option<String> {
+        if let Some(d) = self.settings.devices.get_mut(id).filter(|d| d.blocked) {
+            d.blocked = false;
+            fx.push(Effect::Save);
+        }
+        self.playing.clone()
     }
 
     fn blocked(&self, id: &str) -> bool {
@@ -527,26 +528,6 @@ mod tests {
     }
 
     #[test]
-    fn turn_on_connects_when_idle() {
-        let mut t = T::new();
-        t.go(Input::Startup);
-        t.go(Input::TurnOff { id: id("fire") });
-        let fx = t.go(Input::TurnOn { id: id("fire") });
-        assert!(fx.contains(&open("fire")) && fx.contains(&Effect::Save), "{fx:?}");
-        assert!(!t.e.settings().devices["fire"].blocked);
-    }
-
-    #[test]
-    fn turn_on_waits_when_busy() {
-        let mut t = T::new();
-        t.playing_fire();
-        t.go(Input::TurnOff { id: id("tab") });
-        assert_eq!(t.go(Input::TurnOn { id: id("tab") }), vec![Effect::Save]);
-        let fx = t.go(Input::TurnOff { id: id("fire") });
-        assert!(fx.contains(&listen("tab")), "{fx:?}");
-    }
-
-    #[test]
     fn unrequested_close_retries_on_schedule_then_goes_idle() {
         let mut t = T::new();
         t.playing_fire();
@@ -635,6 +616,27 @@ mod tests {
         t.go(Input::Switch { id: id("phone") });
         assert_eq!(t.go(Input::Opened { id: id("fire") }), vec![]);
         assert_eq!(t.e.activity(), &Activity::Switching { to: id("phone") });
+    }
+
+    #[test]
+    fn connect_turns_a_turned_off_device_back_on() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        t.go(Input::TurnOff { id: id("tab") });
+        let fx = t.go(Input::Connect { id: id("tab") });
+        assert!(fx.contains(&open("tab")) && fx.contains(&Effect::Save), "{fx:?}");
+        assert!(!t.e.settings().devices["tab"].blocked);
+    }
+
+    #[test]
+    fn switch_turns_a_turned_off_device_back_on() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::TurnOff { id: id("tab") });
+        let fx = t.go(Input::Switch { id: id("tab") });
+        assert!(fx.contains(&open("tab")), "{fx:?}");
+        assert!(!t.e.settings().devices["tab"].blocked);
+        assert_eq!(t.go(Input::Opened { id: id("tab") }).contains(&close("fire")), true);
     }
 
     #[test]

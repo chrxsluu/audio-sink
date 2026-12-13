@@ -53,7 +53,7 @@ audio-sink is a private, owner-maintained rewrite: v2's behaviour, v1's size, an
 - **Switching** (popup "Switch"): open the new device first, close the old one only once the new one is open, and show `◌ switching to <name>`. If the new one fails, the old one keeps playing.
 - **Startup:** listen as above, then try `OpenAsync()` on the last connected device unless it's blocked. If it isn't reachable (e.g. the TV is off), keep listening, with no error state.
 - **Turn off = disconnect and block.** The device is closed and stops accepting incoming connections until the owner turns it on again from audio-sink. The block persists across restarts. A blocked device is never opened at startup. While it's blocked, the device uses its own audio output.
-- **Turn on** (builder-check call): unblocks the device. If nothing is playing, it also connects it. If something is playing, the device just goes back to waiting its turn.
+- **Connect / Switch on a turned-off device** (owner's decision, 2026-12-12): unblocks it, then connects it, or switches to it if something is playing. There's no separate Turn on button.
 - **The source goes away** (state goes `Closed` without the owner asking, e.g. the device turned off or asleep, or a radio glitch; the PC can't tell which). Owner's decision: if "Reconnect after a drop" is on, try `OpenAsync()` a few times over about a minute (e.g. 2 s, 5 s, 15 s, 30 s), then go quiet. No error state: every unblocked device just listens again, and the device reconnects by itself when it wakes. Never retry for minutes; that could wake a sleeping TV, and it would paint the tray red every night.
 - **Transient open failures** (`UnknownFailure`, notably `0x8007001F`, v2 issue #14): retried within the same short schedule.
 - **Sleep/resume:** close connections on suspend and restore the previous state on resume (`◌ resuming`).
@@ -88,7 +88,7 @@ Look: the owner's "trend" 1-bit world (`~/Documents/dev/code/trend/DESIGN.md`), 
 - Black ground, white monospace, 1 px dotted horizontal rules, square corners, no shadows, no transitions.
 - Two weights. Mute grey (#9a9a9a) for secondary text.
 - Signal colours keep trend's meanings: amber `◌` (#ffb000) = in progress or waiting (silent and restarting, reconnecting); red `×` (#f5666e) = off or blocked. A paper-white inverse chip (#ededed on black) = PLAYING.
-- **Signature: the dither band under the header is a live sound meter.** An ordered 8×8 Bayer dither drawn in 2 px pixels, its density following the measured peak level. It moves while audio really flows and goes flat when silent. The dither is never drawn under text. It holds still when Windows "Show animations" is off.
+- **Signature: the band under the header is a scrolling loudness history** (owner's decision, 2026-12-12, replacing a decorative wave nobody could read). While the popup is open, loudness is measured about 20 times a second. Each 2 px column is one reading, the newest on the right, and the column's height is the loudness (square-root scale) with an ordered 8×8 Bayer dither on its top edge. Silence is a dotted flat line along the bottom. The history starts empty each time the popup opens, and it is never drawn under text.
 
 Mockups (approved): `mockups/dither-look-v2.html` (main popup, three states) and `mockups/settings.html`; layout wireframes in `mockups/popup-shape-v2.html`. Where the copy differs (`Disconnect`, `paired`, the reconnect hint), this document wins.
 
@@ -100,9 +100,9 @@ Opens next to the tray, about 340 px wide, and closes when it loses focus or on 
 2. Dither sound-meter band.
 3. The current device in large type (long names truncated with an ellipsis), then the status line.
 4. Volume slider (dotted track, solid fill, square thumb) and number.
-5. `Restart audio` and `Turn off` buttons. ("Turn off" rather than "Disconnect", because the block survives restarts. It pairs with `× off` / `Turn on`.)
-6. "Switch to" rows: each other paired device with its status (`ready`, `× off`) and one action (`Switch`, `Turn on`). The list scrolls when it's long.
-7. With nothing playing: "Nothing playing" and every device as a row (`Connect` / `Turn on`).
+5. `Restart audio` and `Turn off` buttons. ("Turn off" rather than "Disconnect", because the block survives restarts. A turned-off device's row says `turned off`.)
+6. "Switch to" rows: each other paired device, `turned off` (grey) if it's blocked and no status otherwise, and one action, `Switch`. The list scrolls when it's long.
+7. With nothing playing: "Nothing playing" and every device as a row, each with `Connect`.
 
 States and their copy (a status line and the button that fixes it; none of them may fall back to the PLAYING screen):
 
@@ -117,7 +117,7 @@ States and their copy (a status line and the button that fixes it; none of them 
 | Short reconnect after a drop | `◌ reconnecting (try 2)` | — |
 | Resuming from sleep | `◌ resuming` | — |
 | Nothing playing | `Nothing playing` | device rows |
-| A device is blocked | `<name> is off here.` (built from the device name, no guess about the TV) | `Turn on` |
+| The last device is turned off | `<name> is turned off.` (built from the device name) | `Connect` on its row |
 | Bluetooth off or no adapter | `× Bluetooth is off` | `Open Bluetooth settings` |
 | No paired sources | `No paired sources` | `Pair a device` |
 
@@ -148,5 +148,5 @@ A 1-bit icon whose state is readable at 16 px: idle, playing, in progress (amber
 - Module layout, threading model (WinRT async vs. a worker thread), and how the popup window is created, kept warm, hidden, and positioned next to the tray.
 - Exact backoff numbers within the shape above.
 - Which monospace font ships in the exe (egui's bundled Hack is fine) and the exact type sizes.
-- How the dither band maps peak to density (smoothing, decay).
+- The exact loudness scale of the history band.
 - Log format and rotation size.

@@ -28,10 +28,10 @@ It starts with Windows from then on. To stop that, turn off **Start with Windows
 Click the tray icon to open the popup:
 
 - The device that's playing is at the top, with its volume, **Restart audio** and **Turn off**.
-- **Turn off** disconnects the device and stops it from reconnecting until you click **Turn on**, even after a restart. While it's off, the device plays through its own speakers or whatever else it's connected to.
+- **Turn off** disconnects the device and stops it from reconnecting on its own, even after a restart. Its row then says "turned off". Clicking **Connect** or **Switch** on that row turns it back on. While it's off, the device plays through its own speakers or whatever else it's connected to.
 - Other paired devices are listed underneath. **Switch** moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.
 
-The band of dots under the title is a live sound meter. It moves while sound is coming through and goes flat when it isn't.
+The band under the title is a loudness graph of the last few seconds, with the newest sound on the right. Taller means louder, and a flat dotted line means silence.
 
 Right-click the tray icon for **Open**, **Settings** and **Quit**.
 

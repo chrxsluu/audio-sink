@@ -1,11 +1,9 @@
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, HWND_TOPMOST, SPI_GETCLIENTAREAANIMATION, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE,
-    SWP_SHOWWINDOW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowPos, ShowWindow,
-    SystemParametersInfoW,
+    GetClientRect, GetCursorPos, GetWindowRect, HWND_TOPMOST, SW_HIDE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW,
+    SetForegroundWindow, SetWindowPos, ShowWindow,
 };
-use windows::core::BOOL;
 
 const GAP: i32 = 8;
 
@@ -48,26 +46,17 @@ pub fn hide(raw: isize) {
     let _ = unsafe { ShowWindow(hwnd(raw), SW_HIDE) };
 }
 
-pub fn fit(raw: isize, height: i32) {
-    let mut r = RECT::default();
-    let _ = unsafe { GetWindowRect(hwnd(raw), &mut r) };
-    if r.bottom - r.top == height {
-        return;
+pub fn fit(raw: isize, content: i32) -> bool {
+    let (mut outer, mut client) = (RECT::default(), RECT::default());
+    unsafe {
+        let _ = GetWindowRect(hwnd(raw), &mut outer);
+        let _ = GetClientRect(hwnd(raw), &mut client);
     }
-    let area = work_area(POINT { x: r.left, y: r.top });
-    let top = if r.bottom >= area.bottom - 2 * GAP { r.bottom - height } else { r.top };
-    let _ = unsafe { SetWindowPos(hwnd(raw), None, r.left, top.max(area.top), r.right - r.left, height, SWP_NOACTIVATE) };
-}
-
-pub fn animations_enabled() -> bool {
-    let mut on = BOOL(1);
-    let _ = unsafe {
-        SystemParametersInfoW(
-            SPI_GETCLIENTAREAANIMATION,
-            0,
-            Some(&mut on as *mut BOOL as *mut _),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        )
+    let Some(height) = crate::geometry::fitted_outer_height(outer.bottom - outer.top, client.bottom - client.top, content) else {
+        return false;
     };
-    on.as_bool()
+    let area = work_area(POINT { x: outer.left, y: outer.top });
+    let top = if outer.bottom >= area.bottom - 2 * GAP { outer.bottom - height } else { outer.top };
+    let _ = unsafe { SetWindowPos(hwnd(raw), None, outer.left, top.max(area.top), outer.right - outer.left, height, SWP_NOACTIVATE) };
+    true
 }
