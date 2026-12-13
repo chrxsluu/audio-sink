@@ -28,7 +28,14 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
         id: "fire".into(),
         name: "Living Room TV".into(),
         volume: 70,
-        output: audio_sink::view::output_view(None, &[], "Speakers"),
+        output: audio_sink::view::output_view(
+            None,
+            &[
+                audio_sink::view::OutputDevice { id: "spk".into(), name: "Speakers (Realtek)".into() },
+                audio_sink::view::OutputDevice { id: "hp".into(), name: "Headphones (USB)".into() },
+            ],
+            "Speakers (Realtek)",
+        ),
         status: st,
         history,
         restart_busy: busy,
@@ -44,6 +51,7 @@ fn states() -> Vec<(&'static str, Screen, bool)> {
     ];
     vec![
         ("Playing", current(status("", Tone::Normal, true), 0.6, false), false),
+        ("Output open", current(status("", Tone::Normal, true), 0.6, false), false),
         ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false),
         ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false),
         ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false),
@@ -127,10 +135,13 @@ fn main() -> eframe::Result {
             cc.egui_ctx.set_zoom_factor(0.6);
             let popups = states()
                 .iter()
-                .map(|(_, _, settings)| {
+                .map(|(name, _, settings)| {
                     let mut p = Popup::default();
                     if *settings {
                         p.open_settings();
+                    }
+                    if *name == "Output open" {
+                        p.open_output_list();
                     }
                     p
                 })
