@@ -17,7 +17,7 @@ pub struct Compressor {
 
 impl Compressor {
     pub fn new(rate: u32, tuning: CompressorTuning) -> Compressor {
-        let threshold_db = tuning.threshold_db.unwrap_or(-24.0);
+        let threshold_db = tuning.threshold_db.unwrap_or(-24.0).clamp(-60.0, 0.0);
         let ratio = tuning.ratio.unwrap_or(3.0).max(1.0);
         let release_s = tuning.release_ms.map_or(RELEASE_S, |ms| ms.max(1.0) / 1000.0);
         let coefficient = |tau: f32| (-1.0 / (tau * rate as f32)).exp();
@@ -187,5 +187,15 @@ mod tests {
         x.extend(tone(RATE, RATE as usize, db(-40.0), db(-40.0)));
         run(CompressorTuning::default(), &mut x);
         assert!(x.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn threshold_from_settings_is_kept_between_minus_60_and_0_db() {
+        let mut low = tone(RATE, RATE as usize, db(-40.0), db(-40.0));
+        run(CompressorTuning { threshold_db: Some(-100.0), ..Default::default() }, &mut low);
+        assert!((peak_db(tail(&low, 0.5), 0) + 33.3).abs() <= 1.0);
+        let mut high = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
+        run(CompressorTuning { threshold_db: Some(10.0), ..Default::default() }, &mut high);
+        assert!((peak_db(tail(&high, 0.5), 0) + 6.0).abs() <= 0.5);
     }
 }
