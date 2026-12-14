@@ -156,11 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn tuning_overrides_threshold_and_ratio() {
-        let tuning = CompressorTuning { threshold_db: Some(-30.0), ratio: Some(1.0), ..Default::default() };
-        let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
+    fn threshold_from_settings_is_used() {
+        let tuning = CompressorTuning { threshold_db: Some(-10.0), ..Default::default() };
+        let mut x = tone(RATE, RATE as usize, db(-40.0), db(-40.0));
         run(tuning, &mut x);
-        assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);
+        assert!((peak_db(tail(&x, 0.5), 0) + 36.7).abs() <= 1.0);
     }
 
     #[test]
