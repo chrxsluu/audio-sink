@@ -22,11 +22,11 @@ impl Drop for Handle {
 }
 
 fn last_error() -> String {
-    format!("WinHTTP error {}", windows::core::Error::from_thread().code().0 as u32)
+    format!("WinHTTP error {}", windows::core::Error::from_thread().code().0 as u32 & 0xFFFF)
 }
 
 fn check(result: windows::core::Result<()>) -> Result<(), String> {
-    result.map_err(|e| format!("WinHTTP error {}", e.code().0 as u32))
+    result.map_err(|e| format!("WinHTTP error {}", e.code().0 as u32 & 0xFFFF))
 }
 
 pub fn fetch_latest(user_agent: &str) -> Result<String, String> {

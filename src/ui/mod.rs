@@ -404,7 +404,7 @@ impl Popup {
 }
 
 fn footer_button(ui: &mut Ui, text: &str, color: Color32) -> Response {
-    let galley = ui.painter().layout_no_wrap(text.into(), theme::small(), color);
+    let galley = ui.painter().layout_no_wrap(text.into(), theme::small(), Color32::PLACEHOLDER);
     let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x, 24.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
     let color = if response.hovered() || response.has_focus() { INK } else { color };
@@ -725,7 +725,14 @@ mod tests {
         for label in ["Check for updates", "Up to date", "Couldn't check"] {
             assert!(node(&tree, label).is_none(), "{label}");
         }
-        assert!(node(&tree, "Checking…").is_none_or(|n| n.role() != egui::accesskit::Role::Button));
+        let drawn = tree.nodes.iter().map(|(_, n)| n).find(|n| n.value() == Some("Checking…")).expect("Checking… is drawn");
+        assert_ne!(drawn.role(), egui::accesskit::Role::Button);
+    }
+
+    #[test]
+    fn clicking_up_to_date_checks_again() {
+        let cmds = click_footer(UpdateState::UpToDate, "Up to date");
+        assert!(cmds.contains(&UiCommand::CheckForUpdates), "{cmds:?}");
     }
 
     #[test]

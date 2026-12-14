@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELAY_RETRY: Duration = Duration::from_secs(30);
 const BIND_INTERVAL: Duration = Duration::from_millis(100);
 const METER_INTERVAL: Duration = Duration::from_millis(50);
@@ -486,7 +487,7 @@ impl Worker {
         self.checking = true;
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let result = crate::win::update::fetch_latest(&format!("audio-sink/{}", env!("CARGO_PKG_VERSION")))
+            let result = crate::win::update::fetch_latest(&format!("audio-sink/{}", VERSION))
                 .and_then(|body| update::parse_latest(&body).ok_or_else(|| "unexpected reply".to_string()));
             let _ = tx.send(Msg::UpdateChecked { manual, result });
         });
@@ -494,15 +495,15 @@ impl Worker {
 
     fn update_checked(&mut self, manual: bool, result: Result<Release, String>) {
         self.checking = false;
-        self.update = update::finish(&self.update, self.manual_waiting, env!("CARGO_PKG_VERSION"), result.as_ref().ok());
+        self.update = update::finish(&self.update, self.manual_waiting, VERSION, result.as_ref().ok());
         self.manual_waiting = false;
         if !manual {
             self.next_update = Instant::now() + update::next_check(result.is_ok());
         }
-        let outcome = match &result {
-            Ok(release) if update::newer(&release.version, env!("CARGO_PKG_VERSION")) => format!("v{} available", release.version),
-            Ok(_) => "up to date".to_string(),
-            Err(reason) => format!("failed: {reason}"),
+        let outcome = match (&result, &self.update) {
+            (Err(reason), _) => format!("failed: {reason}"),
+            (_, UpdateState::Available(release)) => format!("v{} available", release.version),
+            _ => "up to date".to_string(),
         };
         system::log(&format!("update check ({}): {outcome}", if manual { "manual" } else { "auto" }));
     }
