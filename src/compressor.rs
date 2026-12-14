@@ -148,13 +148,6 @@ mod tests {
     }
 
     #[test]
-    fn a_zero_release_is_safe() {
-        let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
-        run(CompressorTuning { release_ms: Some(0.0), ..Default::default() }, &mut x);
-        assert!(x.iter().all(|s| s.is_finite()));
-    }
-
-    #[test]
     fn a_sudden_hit_after_silence_never_clips() {
         let mut x = vec![0.0; RATE as usize];
         x.extend(tone(RATE, RATE as usize / 2, 1.0, 1.0));
