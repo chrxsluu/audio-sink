@@ -6,8 +6,8 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 
 ## [Unreleased]
 
-- perf: a device playing through a chosen output has about 4 ms less delay (about 26 ms instead of 30 on the devices tested). The queue and the playback buffer are sized to how Windows actually takes sound from the buffer, one period at a time, and the sample-rate converter no longer holds back part of each Bluetooth packet. `queue_ms` and `buffer_ms` in `settings.json` still override this.
-- chore: the relay's 5-second log line counts the sample-rate converter in its delay (it left it out, so 28 ms there was really about 30), and the start line shows each device's stream latency and its exclusive-mode minimum period.
+- perf: a device playing through a chosen output has about 4 ms less delay (about 26 ms instead of 30 on the devices tested). The queue and the playback buffer are now sized for the way Windows takes sound from the buffer, a whole period at a time, and the sample-rate converter no longer holds back part of each Bluetooth packet. `queue_ms` and `buffer_ms` in `settings.json` still override this.
+- chore: the relay's 5-second log line now counts the sample-rate converter in its delay. It used to leave it out, so a logged 28 ms was really about 30. The start line also shows each device's stream latency and its exclusive-mode minimum period.
 
 ## [1.3.0] - 2026-12-13
 
