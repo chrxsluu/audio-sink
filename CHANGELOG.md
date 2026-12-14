@@ -4,6 +4,11 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- perf: a device playing through a chosen output has about 4 ms less delay (about 26 ms instead of 30 on the devices tested). The queue and the playback buffer are sized to how Windows actually takes sound from the buffer, one period at a time, and the sample-rate converter no longer holds back part of each Bluetooth packet. `queue_ms` and `buffer_ms` in `settings.json` still override this.
+- chore: the relay's 5-second log line counts the sample-rate converter in its delay (it left it out, so 28 ms there was really about 30), and the start line shows each device's stream latency and its exclusive-mode minimum period.
+
 ## [1.3.0] - 2026-12-13
 
 - feat: **Check for updates** in Settings: audio-sink asks GitHub for the latest release at launch and once a day, and shows `v<x.y.z> available` in the Settings footer with a link to the release page. The footer also has a **Check for updates** button.

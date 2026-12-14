@@ -81,6 +81,8 @@ struct Stream {
     format: Format,
     period: u32,
     engine_periods: Option<[u32; 4]>,
+    latency_ms: f32,
+    exclusive_min_ms: f32,
 }
 
 struct Shared {
@@ -96,6 +98,7 @@ struct Window {
     started: Instant,
     wakes: u32,
     queue_sum: f64,
+    resample_sum: f64,
     queue_min: usize,
     queue_max: usize,
     buffer_sum: f64,
@@ -114,6 +117,7 @@ impl Window {
             started: Instant::now(),
             wakes: 0,
             queue_sum: 0.0,
+            resample_sum: 0.0,
             queue_min: usize::MAX,
             queue_max: 0,
             buffer_sum: 0.0,
@@ -130,12 +134,13 @@ impl Window {
     fn report(&self, capture_ms: f32, rate: u32, dropouts: u32) -> (String, bool) {
         let ms = |frames: f64| frames * 1000.0 / f64::from(rate);
         let wakes = f64::from(self.wakes.max(1));
-        let (queue, buffer) = (ms(self.queue_sum / wakes), ms(self.buffer_sum / wakes));
+        let (queue, resample, buffer) = (ms(self.queue_sum / wakes), ms(self.resample_sum / wakes), ms(self.buffer_sum / wakes));
         let dropouts = dropouts - self.dropouts_at_start;
         let text = format!(
-            "relay: about {:.1} ms (capture {:.1} + queue {:.1} [{:.1}-{:.1}] + buffer {:.1} [min {:.1}]), {} queue dropouts, {} buffer empties, {} packets (largest {} frames, longest gap {:.1} ms), loudest {:.1} dBFS",
-            f64::from(capture_ms) + queue + buffer,
+            "relay: about {:.1} ms (capture {:.1} + resample {:.1} + queue {:.1} [{:.1}-{:.1}] + buffer {:.1} [min {:.1}]), {} queue dropouts, {} buffer empties, {} packets (largest {} frames, longest gap {:.1} ms), loudest {:.1} dBFS",
+            f64::from(capture_ms) + resample + queue + buffer,
             capture_ms,
+            resample,
             queue,
             ms(self.queue_min.min(self.queue_max) as f64),
             ms(self.queue_max as f64),
@@ -265,7 +270,10 @@ fn open(enumerator: &IMMDeviceEnumerator, id: &str) -> Result<Stream> {
     };
     unsafe { client.SetEventHandle(event.0) }?;
     let engine_periods = low_latency.is_ok().then_some([default, fundamental, min, max]);
-    Ok(Stream { client, event, format, period, engine_periods })
+    let latency_ms = unsafe { client.GetStreamLatency() }.map_or(0.0, |t| t as f32 / 10_000.0);
+    let mut min_exclusive = 0i64;
+    let exclusive_min_ms = unsafe { client.GetDevicePeriod(None, Some(&mut min_exclusive)) }.map_or(0.0, |_| min_exclusive as f32 / 10_000.0);
+    Ok(Stream { client, event, format, period, engine_periods, latency_ms, exclusive_min_ms })
 }
 
 fn describe(stream: &Stream) -> String {
@@ -274,7 +282,7 @@ fn describe(stream: &Stream) -> String {
         Some([default, fundamental, min, max]) => format!("low latency, engine periods default {default} step {fundamental} min {min} max {max}"),
         None => "default mode".to_string(),
     };
-    format!("{} Hz {} ch period {} ({mode})", f.rate, f.channels, stream.period)
+    format!("{} Hz {} ch period {} ({mode}), stream latency {:.1} ms, exclusive min period {:.1} ms", f.rate, f.channels, stream.period, stream.latency_ms, stream.exclusive_min_ms)
 }
 
 fn frames(ms: f32, rate: u32) -> usize {
@@ -403,6 +411,7 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, compressor: Compr
         let queued = pipe.queued_frames();
         window.wakes += 1;
         window.queue_sum += queued as f64;
+        window.resample_sum += pipe.resampler_delay_frames();
         window.queue_min = window.queue_min.min(queued);
         window.queue_max = window.queue_max.max(queued);
         window.buffer_sum += f64::from(padding + fill);
