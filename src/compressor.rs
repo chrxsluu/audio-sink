@@ -2,7 +2,7 @@ use crate::settings::CompressorTuning;
 
 const KNEE_DB: f32 = 6.0;
 const ATTACK_S: f32 = 0.005;
-const RELEASE_S: f32 = 0.2;
+const RELEASE_S: f32 = 0.5;
 const FLOOR_DB: f32 = -120.0;
 const LIMITER_KNEE: f32 = 0.9;
 
@@ -19,13 +19,14 @@ impl Compressor {
     pub fn new(rate: u32, tuning: CompressorTuning) -> Compressor {
         let threshold_db = tuning.threshold_db.unwrap_or(-24.0);
         let ratio = tuning.ratio.unwrap_or(3.0).max(1.0);
+        let release_s = tuning.release_ms.map_or(RELEASE_S, |ms| ms.max(1.0) / 1000.0);
         let coefficient = |tau: f32| (-1.0 / (tau * rate as f32)).exp();
         Compressor {
             threshold_db,
             ratio,
             makeup_db: -(threshold_db - threshold_db / ratio) / 2.0,
             attack: coefficient(ATTACK_S),
-            release: coefficient(RELEASE_S),
+            release: coefficient(release_s),
             smoothed_db: 0.0,
         }
     }
@@ -70,8 +71,6 @@ fn soft_limit(s: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::CompressorTuning;
-
     const RATE: u32 = 48_000;
 
     fn tone(rate: u32, frames: usize, left_amp: f32, right_amp: f32) -> Vec<f32> {
@@ -128,9 +127,31 @@ mod tests {
     #[test]
     fn recovers_after_a_loud_burst() {
         let mut x = tone(RATE, RATE as usize / 2, db(-6.0), db(-6.0));
-        x.extend(tone(RATE, RATE as usize, db(-40.0), db(-40.0)));
+        x.extend(tone(RATE, RATE as usize * 2, db(-40.0), db(-40.0)));
         run(CompressorTuning::default(), &mut x);
         assert!((peak_db(tail(&x, 0.2), 0) + 32.0).abs() <= 1.0);
+    }
+
+    fn release_probe(tuning: CompressorTuning) -> f32 {
+        let mut x = tone(RATE, RATE as usize / 2, db(-6.0), db(-6.0));
+        x.extend(tone(RATE, RATE as usize * 3 / 10, db(-40.0), db(-40.0)));
+        run(tuning, &mut x);
+        peak_db(tail(&x, 0.1), 0)
+    }
+
+    #[test]
+    fn release_ms_from_settings_is_used() {
+        let fast = release_probe(CompressorTuning { release_ms: Some(50.0), ..Default::default() });
+        assert!((fast + 32.0).abs() <= 1.0, "fast {fast}");
+        let default = release_probe(CompressorTuning::default());
+        assert!(default < -33.0, "default {default}");
+    }
+
+    #[test]
+    fn a_zero_release_is_safe() {
+        let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
+        run(CompressorTuning { release_ms: Some(0.0), ..Default::default() }, &mut x);
+        assert!(x.iter().all(|s| s.is_finite()));
     }
 
     #[test]
@@ -143,7 +164,7 @@ mod tests {
 
     #[test]
     fn tuning_overrides_threshold_and_ratio() {
-        let tuning = CompressorTuning { threshold_db: Some(-30.0), ratio: Some(1.0) };
+        let tuning = CompressorTuning { threshold_db: Some(-30.0), ratio: Some(1.0), ..Default::default() };
         let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
         run(tuning, &mut x);
         assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);
@@ -151,7 +172,7 @@ mod tests {
 
     #[test]
     fn a_ratio_below_one_leaves_the_signal_untouched() {
-        let tuning = CompressorTuning { threshold_db: None, ratio: Some(0.0) };
+        let tuning = CompressorTuning { ratio: Some(0.0), ..Default::default() };
         let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
         run(tuning, &mut x);
         assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);

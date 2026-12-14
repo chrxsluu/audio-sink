@@ -39,10 +39,11 @@ impl RelayTuning {
 pub struct CompressorTuning {
     pub threshold_db: Option<f32>,
     pub ratio: Option<f32>,
+    pub release_ms: Option<f32>,
 }
 
 impl CompressorTuning {
-    pub fn is_unset(&self) -> bool {
+    fn is_unset(&self) -> bool {
         *self == CompressorTuning::default()
     }
 }
@@ -211,9 +212,12 @@ mod tests {
     fn compressor_tuning_is_read_but_not_written_unless_set() {
         let dir = temp_dir("compressor-tuning");
         let path = dir.join("settings.json");
-        fs::write(&path, r#"{"compressor":{"threshold_db":-30,"ratio":2}}"#).unwrap();
+        fs::write(&path, r#"{"compressor":{"threshold_db":-30,"ratio":2,"release_ms":800}}"#).unwrap();
         let loaded = load(&path);
-        assert_eq!((loaded.compressor.threshold_db, loaded.compressor.ratio), (Some(-30.0), Some(2.0)));
+        assert_eq!(
+            (loaded.compressor.threshold_db, loaded.compressor.ratio, loaded.compressor.release_ms),
+            (Some(-30.0), Some(2.0), Some(800.0))
+        );
         save(&path, &Settings::default()).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("compressor"));
     }
