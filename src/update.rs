@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-const RELEASES_PREFIX: &str = "https://github.com/chrxsluu/audio-sink/releases/";
+const RELEASE_PAGE: &str = "https://github.com/chrxsluu/audio-sink/releases/tag/v";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -29,7 +29,7 @@ pub fn parse_latest(body: &str) -> Option<Release> {
     let version = v["tag_name"].as_str()?.strip_prefix('v')?;
     triple(version)?;
     let url = v["html_url"].as_str()?;
-    url.starts_with(RELEASES_PREFIX).then(|| Release { version: version.into(), url: url.into() })
+    (url == format!("{RELEASE_PAGE}{version}")).then(|| Release { version: version.into(), url: url.into() })
 }
 
 pub fn newer(current: &str, latest: &str) -> bool {
@@ -74,6 +74,10 @@ mod tests {
     fn a_foreign_url_is_rejected() {
         assert_eq!(parse_latest(r#"{"tag_name":"v9.0.0","html_url":"https://evil.example/releases/"}"#), None);
         assert_eq!(parse_latest(r#"{"tag_name":"v9.0.0","html_url":"https://github.com/someone/else/releases/tag/v9.0.0"}"#), None);
+        for url in ["releases/../../x", "releases/tag/v9.0.0?x=1", "releases/tag/v9.0.0#x", "releases/tag/v8.0.0"] {
+            let body = format!(r#"{{"tag_name":"v9.0.0","html_url":"https://github.com/chrxsluu/audio-sink/{url}"}}"#);
+            assert_eq!(parse_latest(&body), None, "{url}");
+        }
     }
 
     #[test]
