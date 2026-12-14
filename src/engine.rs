@@ -22,7 +22,7 @@ pub enum Input {
     TurnOff { id: String },
     SetVolume { id: String, volume: u8 },
     SetOutput { id: String, output: Option<OutputChoice> },
-    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
     Radio { on: bool },
     Suspend,
     Resume,
@@ -222,7 +222,7 @@ impl Engine {
                 }
                 fx.push(Effect::Save);
             }
-            Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
+            Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
                 let s = &mut self.settings;
                 let startup_changed = s.start_with_windows != start_with_windows;
                 let incoming_changed = s.allow_incoming != allow_incoming;
@@ -230,6 +230,7 @@ impl Engine {
                 s.allow_incoming = allow_incoming;
                 s.reconnect = reconnect;
                 s.fix_silence = fix_silence;
+                s.even_loudness = even_loudness;
                 fx.push(Effect::Save);
                 if startup_changed {
                     fx.push(Effect::SetStartup { enabled: start_with_windows });
@@ -837,15 +838,24 @@ mod tests {
     fn incoming_off_closes_listeners() {
         let mut t = T::new();
         t.go(Input::Startup);
-        let off = Input::SetSwitches { start_with_windows: true, allow_incoming: false, reconnect: true, fix_silence: true };
+        let off = Input::SetSwitches { start_with_windows: true, allow_incoming: false, reconnect: true, fix_silence: true, even_loudness: false };
         let fx = t.go(off);
         for d in ["fire", "phone", "tab"] {
             assert!(fx.contains(&close(d)), "{fx:?}");
         }
         assert!(fx.contains(&Effect::Save) && !fx.iter().any(|f| matches!(f, Effect::SetStartup { .. })));
-        let on = Input::SetSwitches { start_with_windows: false, allow_incoming: true, reconnect: true, fix_silence: true };
+        let on = Input::SetSwitches { start_with_windows: false, allow_incoming: true, reconnect: true, fix_silence: true, even_loudness: false };
         let fx = t.go(on);
         assert!(fx.contains(&listen("fire")) && fx.contains(&Effect::SetStartup { enabled: false }), "{fx:?}");
+    }
+
+    #[test]
+    fn even_loudness_switch_is_saved() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        let on = Input::SetSwitches { start_with_windows: true, allow_incoming: true, reconnect: true, fix_silence: true, even_loudness: true };
+        let fx = t.go(on);
+        assert!(t.e.settings().even_loudness && fx.contains(&Effect::Save), "{fx:?}");
     }
 
     #[test]

@@ -39,6 +39,10 @@ pub fn effective_output(saved: Option<&OutputChoice>, outputs: &[OutputDevice]) 
     saved.filter(|c| outputs.iter().any(|o| o.id == c.id)).map(|c| c.id.clone())
 }
 
+pub fn relay_target(saved: Option<&OutputChoice>, outputs: &[OutputDevice], default_id: &str, even_loudness: bool) -> Option<String> {
+    effective_output(saved, outputs).or_else(|| (even_loudness && !default_id.is_empty()).then(|| default_id.to_string()))
+}
+
 fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputView {
     let mut view = output_view(saved, &audio.outputs, &audio.default_output);
     if let (true, Some(c)) = (audio.relay_failed, saved) {
@@ -373,6 +377,20 @@ mod tests {
         assert_eq!(effective_output(Some(&hp_choice()), &outputs()), Some("hp".to_string()));
         assert_eq!(effective_output(Some(&hp_choice()), &outputs()[..1]), None);
         assert_eq!(effective_output(None, &outputs()), None);
+    }
+
+    #[test]
+    fn relay_target_on_the_default_needs_the_switch_and_a_default_device() {
+        assert_eq!(relay_target(None, &outputs(), "spk", false), None);
+        assert_eq!(relay_target(None, &outputs(), "spk", true), Some("spk".to_string()));
+        assert_eq!(relay_target(None, &outputs(), "hp2", true), Some("hp2".to_string()));
+        assert_eq!(relay_target(None, &outputs(), "", true), None);
+    }
+
+    #[test]
+    fn relay_target_prefers_the_chosen_output_until_it_is_unplugged() {
+        assert_eq!(relay_target(Some(&hp_choice()), &outputs(), "spk", true), Some("hp".to_string()));
+        assert_eq!(relay_target(Some(&hp_choice()), &outputs()[..1], "spk", true), Some("spk".to_string()));
     }
 
     #[test]

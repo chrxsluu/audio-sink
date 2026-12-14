@@ -1,4 +1,5 @@
 pub mod audio_id;
+pub mod compressor;
 pub mod dither;
 pub mod engine;
 pub mod geometry;

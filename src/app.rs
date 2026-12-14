@@ -55,6 +55,7 @@ struct Worker {
     relay: Option<(String, Relay)>,
     outputs: Vec<OutputDevice>,
     default_output: String,
+    default_output_id: String,
     stale_mute_cleared: bool,
     relay_failed: Option<((String, String), Instant)>,
     manual: bool,
@@ -97,6 +98,7 @@ pub fn spawn_engine(
             relay: None,
             outputs: Vec::new(),
             default_output: String::new(),
+            default_output_id: String::new(),
             stale_mute_cleared: false,
             relay_failed: None,
             manual: false,
@@ -174,11 +176,11 @@ impl Worker {
     }
 
     fn refresh_outputs(&mut self) {
-        let (outputs, default_output) = crate::win::outputs::list();
+        let (outputs, default_output, default_output_id) = crate::win::outputs::list();
         if outputs != self.outputs {
             self.relay_failed = None;
         }
-        (self.outputs, self.default_output) = (outputs, default_output);
+        (self.outputs, self.default_output, self.default_output_id) = (outputs, default_output, default_output_id);
     }
 
     fn relaying(&self, id: &str) -> bool {
@@ -188,7 +190,7 @@ impl Worker {
     fn wanted_relay(&self) -> Option<(String, String)> {
         let id = self.engine.playing()?;
         let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
-        view::effective_output(saved, &self.outputs).map(|render| (id.to_string(), render))
+        view::relay_target(saved, &self.outputs, &self.default_output_id, self.engine.settings().even_loudness).map(|render| (id.to_string(), render))
     }
 
     fn wants_relay(&self, id: &str) -> bool {
@@ -225,6 +227,9 @@ impl Worker {
     }
 
     fn reconcile(&mut self) {
+        if let Some((_, relay)) = &self.relay {
+            relay.set_compress(self.engine.settings().even_loudness);
+        }
         let wanted = self.wanted_relay();
         let mut retrying = false;
         if let Some((pair, at)) = &self.relay_failed
@@ -261,7 +266,7 @@ impl Worker {
             if !retrying {
                 self.audio.set_mute(&device, true);
             }
-            match Relay::start(&capture, &render, volume, self.engine.settings().relay) {
+            match Relay::start(&capture, &render, volume, self.engine.settings().relay, self.engine.settings().compressor, self.engine.settings().even_loudness) {
                 Ok(relay) => {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
@@ -332,8 +337,8 @@ impl Worker {
             UiCommand::TurnOff(id) => Input::TurnOff { id },
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
-            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
-                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence }
+            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
+                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
             }
             UiCommand::RestartAudio => {
                 self.manual = true;

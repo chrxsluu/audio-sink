@@ -17,16 +17,18 @@ fn id(device: &IMMDevice) -> Option<String> {
     s
 }
 
-pub fn list() -> (Vec<OutputDevice>, String) {
+pub fn list() -> (Vec<OutputDevice>, String, String) {
     let Ok(enumerator) = (unsafe { CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) }) else {
-        return (vec![], String::new());
+        return (vec![], String::new(), String::new());
     };
-    let default = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.map(|d| name(&d)).unwrap_or_default();
-    let Ok(collection) = (unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }) else { return (vec![], default) };
+    let default_device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok();
+    let default = default_device.as_ref().map(name).unwrap_or_default();
+    let default_id = default_device.as_ref().and_then(id).unwrap_or_default();
+    let Ok(collection) = (unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }) else { return (vec![], default, default_id) };
     let count = unsafe { collection.GetCount() }.unwrap_or(0);
     let outputs = (0..count)
         .filter_map(|i| unsafe { collection.Item(i) }.ok())
         .filter_map(|d| Some(OutputDevice { id: id(&d)?, name: name(&d) }))
         .collect();
-    (outputs, default)
+    (outputs, default, default_id)
 }

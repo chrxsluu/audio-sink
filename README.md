@@ -52,6 +52,7 @@ Right-click the tray icon for **Open**, **Settings** and **Quit**.
 | Let devices connect on their own | Paired devices can start playing without a click on the PC | On |
 | Reconnect after a drop | Tries again for about a minute if the link drops | On |
 | Fix silent audio | Restarts the sound when a device says it's playing but nothing comes through | On |
+| Even out loudness | Brings quiet voices up and loud scenes down. On Windows default, the sound is routed through audio-sink to do this, which adds a few milliseconds of delay | Off |
 
 Settings and the log are kept in `%APPDATA%\audio-sink\`. **Open log folder** in Settings takes you there.
 

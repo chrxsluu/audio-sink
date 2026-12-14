@@ -1,5 +1,6 @@
+use crate::compressor::Compressor;
 use crate::pipe::{Pipe, buffer_frames, target_frames};
-use crate::settings::RelayTuning;
+use crate::settings::{CompressorTuning, RelayTuning};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
@@ -84,6 +85,7 @@ struct Stream {
 
 struct Shared {
     volume: AtomicU8,
+    compress: AtomicBool,
     stalled: AtomicBool,
     failed: AtomicBool,
     peak: AtomicU32,
@@ -159,9 +161,10 @@ pub struct Relay {
 }
 
 impl Relay {
-    pub fn start(capture_id: &str, render_id: &str, volume: u8, tuning: RelayTuning) -> Result<Relay> {
+    pub fn start(capture_id: &str, render_id: &str, volume: u8, tuning: RelayTuning, compressor: CompressorTuning, compress: bool) -> Result<Relay> {
         let shared = Arc::new(Shared {
             volume: AtomicU8::new(volume),
+            compress: AtomicBool::new(compress),
             stalled: AtomicBool::new(false),
             failed: AtomicBool::new(false),
             peak: AtomicU32::new(0),
@@ -170,7 +173,7 @@ impl Relay {
         let stop = Arc::new(Event::new(true)?);
         let (tx, rx) = mpsc::channel();
         let (capture_id, render, thread_shared, thread_stop) = (capture_id.to_string(), render_id.to_string(), shared.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(&capture_id, &render, tuning, &thread_shared, &thread_stop, tx));
+        let thread = std::thread::spawn(move || run(&capture_id, &render, tuning, compressor, &thread_shared, &thread_stop, tx));
         match rx.recv() {
             Ok(Ok(info)) => Ok(Relay { render_id: render_id.to_string(), info, stop, shared, thread: Some(thread) }),
             Ok(Err(e)) => {
@@ -183,6 +186,10 @@ impl Relay {
 
     pub fn set_volume(&self, volume: u8) {
         self.shared.volume.store(volume, Ordering::Relaxed);
+    }
+
+    pub fn set_compress(&self, on: bool) {
+        self.shared.compress.store(on, Ordering::Relaxed);
     }
 
     pub fn render_id(&self) -> &str {
@@ -274,7 +281,7 @@ fn frames(ms: f32, rate: u32) -> usize {
     (ms.max(0.0) * rate as f32 / 1000.0).round() as usize
 }
 
-fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
+fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, compressor: CompressorTuning, shared: &Shared, stop: &Event, ready: mpsc::Sender<Result<String>>) {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
     }
@@ -306,13 +313,15 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, 
     let target = tuning.queue_ms.map_or_else(|| target_frames(capture_out, render.period as usize, rf.rate), |ms| frames(ms, rf.rate).max(1));
     let ahead = (tuning.buffer_ms.map_or_else(|| buffer_frames(render.period as usize, rf.rate), |ms| frames(ms, rf.rate).max(1)) as u32).min(total);
     let _ = ready.send(Ok(format!(
-        "capture {}, render {} buffer {total}, queue target {target}, filled {ahead} ahead",
+        "capture {}, render {} buffer {total}, queue target {target}, filled {ahead} ahead, compressor {}",
         describe(&capture),
-        describe(&render)
+        describe(&render),
+        if shared.compress.load(Ordering::Relaxed) { "on" } else { "off" }
     )));
     let capture_ms = capture.period as f32 * 1000.0 / cf.rate as f32;
     let mut pipe = Pipe::new(cf.rate, cf.channels, rf.rate, rf.channels, target);
     let mut applied_volume = u8::MAX;
+    let mut applied_compress = false;
     let mut last_capture = Instant::now();
     let mut window = Window::new(0);
     let mut filled_once = false;
@@ -323,6 +332,11 @@ fn run(capture_id: &str, render_id: &str, tuning: RelayTuning, shared: &Shared, 
         if volume != applied_volume {
             let _ = unsafe { vol.SetMasterVolume(f32::from(volume.min(100)) / 100.0, std::ptr::null()) };
             applied_volume = volume;
+        }
+        let compress = shared.compress.load(Ordering::Relaxed);
+        if compress != applied_compress {
+            pipe.set_compressor(compress.then(|| Compressor::new(rf.rate, compressor)));
+            applied_compress = compress;
         }
         let waited = unsafe { WaitForMultipleObjects(&handles, false, 200) };
         if waited.0 == WAIT_OBJECT_0.0 {
