@@ -318,7 +318,7 @@ impl Popup {
             (&mut s.1, "Let devices connect on their own", "A paired device can start playing here without a click on the PC."),
             (&mut s.2, "Reconnect after a drop", "Tries again for about a minute if the link drops."),
             (&mut s.3, "Fix silent audio", "Restarts the sound when a device says it's playing but nothing comes through."),
-            (&mut s.4, "Even out loudness", "Brings quiet voices up and loud scenes down. Adds a few milliseconds of delay on Windows default."),
+            (&mut s.4, "Even out loudness", "Brings quiet voices up and loud scenes down. On Windows default, the sound is routed through audio-sink to do this, which adds a few milliseconds of delay."),
         ];
         let mut changed = false;
         dotted_hline(ui.painter(), ui.cursor().min.x, ui.cursor().min.x + ui.available_width(), ui.cursor().min.y);
