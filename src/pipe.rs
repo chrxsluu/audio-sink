@@ -3,26 +3,28 @@ use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Adjustable, Async, FixedAsync, Resampler, SincInterpolationParameters, WindowFunction};
 use std::collections::VecDeque;
 
-const CHUNK: usize = 64;
+const CHUNK: usize = 63;
 const SINC_LEN: usize = 64;
 const MAX_NUDGE: f64 = 0.005;
 const KP: f64 = 0.01;
 const KI: f64 = 0.00001;
 
-const MARGIN_MS: usize = 3;
+const QUEUE_MARGIN_MS: usize = 1;
+const BUFFER_MARGIN_MS: usize = 2;
 
 pub fn target_frames(capture_frames: usize, render_frames: usize, rate: u32) -> usize {
-    capture_frames.max(buffer_frames(render_frames, rate))
+    render_frames.max(capture_frames.saturating_sub(render_frames)) + rate as usize * QUEUE_MARGIN_MS / 1000
 }
 
 pub fn buffer_frames(render_frames: usize, rate: u32) -> usize {
-    render_frames + rate as usize * MARGIN_MS / 1000
+    render_frames + rate as usize * BUFFER_MARGIN_MS / 1000
 }
 
 pub struct Pipe {
     in_channels: usize,
     out_channels: usize,
     target: usize,
+    ratio: f64,
     resampler: Async<f32>,
     pending: Vec<f32>,
     scratch: Vec<f32>,
@@ -45,6 +47,7 @@ impl Pipe {
             in_channels: in_channels.max(1) as usize,
             out_channels: out_channels.max(1) as usize,
             target: target_frames.max(1),
+            ratio,
             resampler,
             pending: Vec::new(),
             scratch,
@@ -131,6 +134,10 @@ impl Pipe {
             }
         }
         self.correct_drift();
+    }
+
+    pub fn resampler_delay_frames(&self) -> f64 {
+        self.resampler.output_delay() as f64 + (self.pending.len() / 2) as f64 * self.ratio
     }
 
     pub fn take_peak(&mut self) -> f32 {
@@ -272,62 +279,93 @@ mod tests {
         assert!(levels.iter().all(|q| *q < 2.0 * target as f64), "queue grew");
     }
 
-    fn simulate(in_rate: u32, packet: usize, out_rate: u32, period: usize, seconds: f64) -> (u32, u32) {
-        let capture_out = packet * out_rate as usize / in_rate as usize;
-        let mut p = Pipe::new(in_rate, 2, out_rate, 2, target_frames(capture_out, period, out_rate));
+    fn simulate(in_rate: u32, packet: usize, out_rate: u32, period: usize, drift: f64) -> (u32, u32) {
+        let target = target_frames(packet * out_rate as usize / in_rate as usize, period, out_rate);
         let ahead = buffer_frames(period, out_rate);
-        let (mut seed, mut fed) = (7u32, 0usize);
-        let mut jitter = |max: f64| {
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            f64::from(seed >> 16 & 0x3ff) / 1023.0 * max
-        };
-        let (packet_s, period_s) = (packet as f64 / f64::from(in_rate), period as f64 / f64::from(out_rate));
-        let (mut next_capture, mut next_render) = (jitter(0.001), period_s + jitter(0.0005));
-        let (mut padding, mut last, mut starved) = (0f64, 0f64, 0u32);
-        let mut buf = vec![0.0; ahead * 2];
-        let (mut warm, mut base) = (false, 0);
-        while last < seconds {
-            let capture = next_capture <= next_render;
-            let now = if capture { next_capture } else { next_render };
-            padding -= (now - last) * f64::from(out_rate);
-            if padding < 0.0 && warm {
-                starved += 1;
+        let (packet_s, period_s) = (packet as f64 / f64::from(in_rate) * drift, period as f64 / f64::from(out_rate));
+        let (mut dropouts, mut empties) = (0, 0);
+        for seed0 in [1u32, 7, 42, 1234, 99_999] {
+            let mut p = Pipe::new(in_rate, 2, out_rate, 2, target);
+            let (mut seed, mut fed) = (seed0, 0usize);
+            let mut jitter = |max: f64| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                f64::from(seed >> 16 & 0x3ff) / 1023.0 * max
+            };
+            let (mut next_capture, mut next_render) = (jitter(0.001), period_s + jitter(0.0005));
+            let (mut padding, mut last, mut ticks, mut rendered) = (0f64, 0f64, 1usize, 0usize);
+            let mut buf = vec![0.0; ahead * 2];
+            let (mut warm, mut base, mut starved) = (false, 0, 0u32);
+            while last < 60.0 {
+                let capture = next_capture <= next_render;
+                let now = if capture { next_capture } else { next_render };
+                while ticks as f64 * period_s <= now {
+                    padding -= period as f64;
+                    ticks += 1;
+                }
+                if padding < 0.0 && warm {
+                    starved += 1;
+                }
+                padding = padding.max(0.0);
+                last = now;
+                if capture {
+                    p.push(&tone(in_rate, 2, packet, fed, 440.0));
+                    fed += packet;
+                    next_capture = (fed / packet) as f64 * packet_s + jitter(0.001);
+                } else {
+                    rendered += 1;
+                    next_render = (rendered + 1) as f64 * period_s + jitter(0.0005);
+                }
+                let fill = ahead.saturating_sub(padding as usize);
+                if fill > 0 {
+                    p.pull(&mut buf[..fill * 2]);
+                }
+                padding += fill as f64;
+                if now > 1.0 && !warm {
+                    warm = true;
+                    base = p.underruns();
+                }
             }
-            padding = padding.max(0.0);
-            last = now;
-            if capture {
-                p.push(&tone(in_rate, 2, packet, fed, 440.0));
-                fed += packet;
-                next_capture = (fed / packet) as f64 * packet_s + jitter(0.001);
-            } else {
-                next_render += period_s;
-                next_render = next_render.max(now) + jitter(0.0005);
-            }
-            let fill = ahead.saturating_sub(padding as usize);
-            p.pull(&mut buf[..fill * 2]);
-            padding += fill as f64;
-            if now > 1.0 && !warm {
-                warm = true;
-                base = p.underruns();
-            }
+            dropouts += p.underruns() - base;
+            empties += starved;
         }
-        (p.underruns() - base, starved)
+        (dropouts, empties)
     }
 
     #[test]
     fn defaults_match_the_sizes_tested_on_hardware() {
-        assert_eq!((target_frames(480, 336, 48_000), buffer_frames(336, 48_000)), (480, 480));
-        assert_eq!((target_frames(441, 309, 44_100), buffer_frames(309, 44_100)), (441, 441));
+        assert_eq!((target_frames(480, 336, 48_000), buffer_frames(336, 48_000)), (384, 432));
+        assert_eq!((target_frames(441, 309, 44_100), buffer_frames(309, 44_100)), (353, 397));
     }
 
     #[test]
     fn bluetooth_packets_into_a_44k_device_play_without_dropouts() {
-        assert_eq!(simulate(44_100, 441, 44_100, 309, 20.0), (0, 0));
+        assert_eq!(simulate(44_100, 441, 44_100, 309, 1.0005), (0, 0));
     }
 
     #[test]
     fn bluetooth_packets_into_a_48k_device_play_without_dropouts() {
-        assert_eq!(simulate(44_100, 441, 48_000, 336, 20.0), (0, 0));
+        assert_eq!(simulate(44_100, 441, 48_000, 336, 1.0005), (0, 0));
+    }
+
+    #[test]
+    fn a_short_output_period_covers_the_gap_between_packets() {
+        assert_eq!(simulate(48_000, 480, 48_000, 144, 0.9995), (0, 0));
+    }
+
+    #[test]
+    fn a_long_output_period_plays_without_dropouts() {
+        assert_eq!(simulate(44_100, 441, 48_000, 480, 1.0005), (0, 0));
+    }
+
+    #[test]
+    fn a_bluetooth_packet_leaves_nothing_waiting_for_the_resampler() {
+        let mut p = Pipe::new(44_100, 2, 48_000, 2, 1000);
+        p.push(&tone(44_100, 2, 441, 0, 440.0));
+        let settled = p.resampler_delay_frames();
+        assert!((settled - 34.0).abs() < 0.01, "{settled}");
+        p.push(&tone(44_100, 2, 100, 441, 440.0));
+        let grown = p.resampler_delay_frames() - settled;
+        assert!((grown - 37.0 * 48_000.0 / 44_100.0).abs() < 0.5, "{grown}");
     }
 
     #[test]
