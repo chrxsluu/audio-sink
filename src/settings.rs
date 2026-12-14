@@ -31,6 +31,19 @@ impl RelayTuning {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct CompressorTuning {
+    pub threshold_db: Option<f32>,
+    pub ratio: Option<f32>,
+}
+
+impl CompressorTuning {
+    pub fn is_unset(&self) -> bool {
+        *self == CompressorTuning::default()
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct DeviceSettings {
