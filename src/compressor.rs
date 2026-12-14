@@ -34,7 +34,7 @@ impl Compressor {
     pub fn process(&mut self, stereo: &mut [f32]) {
         for frame in stereo.chunks_exact_mut(2) {
             let level = frame[0].abs().max(frame[1].abs());
-            let x = (20.0 * level.log10()).max(FLOOR_DB);
+            let x = (20.0 * level.log10()).max(FLOOR_DB).min(0.0);
             let target = self.gain_db(x);
             let coefficient = if target < self.smoothed_db { self.attack } else { self.release };
             self.smoothed_db = coefficient * self.smoothed_db + (1.0 - coefficient) * target;
@@ -169,5 +169,13 @@ mod tests {
         let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
         run(tuning, &mut x);
         assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);
+    }
+
+    #[test]
+    fn an_infinite_sample_does_not_silence_what_follows() {
+        let mut x = vec![f32::INFINITY, f32::INFINITY];
+        x.extend(tone(RATE, RATE as usize, db(-40.0), db(-40.0)));
+        run(CompressorTuning::default(), &mut x);
+        assert!((peak_db(tail(&x, 0.5), 0) + 32.0).abs() <= 1.0);
     }
 }
