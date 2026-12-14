@@ -60,7 +60,9 @@ impl Compressor {
 
 fn soft_limit(s: f32) -> f32 {
     let magnitude = s.abs();
-    if magnitude <= LIMITER_KNEE {
+    if s.is_nan() {
+        0.0
+    } else if magnitude <= LIMITER_KNEE {
         s
     } else {
         let room = 1.0 - LIMITER_KNEE;
@@ -177,5 +179,13 @@ mod tests {
         x.extend(tone(RATE, RATE as usize, db(-40.0), db(-40.0)));
         run(CompressorTuning::default(), &mut x);
         assert!((peak_db(tail(&x, 0.5), 0) + 32.0).abs() <= 1.0);
+    }
+
+    #[test]
+    fn a_nan_sample_comes_out_silent() {
+        let mut x = vec![f32::NAN, f32::NAN];
+        x.extend(tone(RATE, RATE as usize, db(-40.0), db(-40.0)));
+        run(CompressorTuning::default(), &mut x);
+        assert!(x.iter().all(|s| s.is_finite()));
     }
 }
