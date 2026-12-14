@@ -105,6 +105,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.2.0
 [1.1.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.1.1
 [1.1.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.1.0
 [1.0.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.0.0
