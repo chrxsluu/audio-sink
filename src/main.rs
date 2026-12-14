@@ -69,7 +69,7 @@ mod windows_main {
                 self.hide();
             }
             let snapshot = self.snapshot.lock().unwrap().clone();
-            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, VERSION));
+            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, &audio_sink::update::UpdateState::Idle, VERSION));
             let mut hide = false;
             for cmd in response.inner {
                 match cmd {

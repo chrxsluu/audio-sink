@@ -365,6 +365,7 @@ impl Worker {
                 system::open_url(&settings::data_dir().to_string_lossy());
                 return false;
             }
+            UiCommand::CheckForUpdates | UiCommand::OpenRelease(_) => return false,
             UiCommand::Quit => {
                 let effects = self.engine.step(Input::Suspend, Instant::now());
                 self.reconcile();

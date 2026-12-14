@@ -3,6 +3,7 @@ pub mod theme;
 
 use crate::dither::{HISTORY_COLUMNS, history_mask};
 use crate::settings::Settings;
+use crate::update::{Release, UpdateState};
 use crate::view::{OutputView, Row, RowAction, Screen, Status, Tone};
 use egui::{
     Align2, Color32, ColorImage, FontId, Key, Painter, Rect, Response, Role, Sense, Shape, Stroke, TextureHandle,
@@ -30,6 +31,8 @@ pub enum UiCommand {
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
     OpenBluetoothSettings,
     OpenLogFolder,
+    CheckForUpdates,
+    OpenRelease(String),
     Quit,
     Close,
     Visible(bool),
@@ -84,7 +87,7 @@ impl Popup {
         self.clear_focus = true;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, version: &str) -> Vec<UiCommand> {
+    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str) -> Vec<UiCommand> {
         let mut cmds = Vec::new();
         if std::mem::take(&mut self.clear_focus)
             && let Some(id) = ui.memory(|m| m.focused())
@@ -105,7 +108,7 @@ impl Popup {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             match self.page {
                 Page::Main => self.main(ui, screen, &mut cmds),
-                Page::Settings => self.settings(ui, settings, speaker, version, &mut cmds),
+                Page::Settings => self.settings(ui, settings, speaker, update, version, &mut cmds),
             }
         });
         dotted_rect(ui.painter(), frame.response.rect.shrink(0.5), INK);
@@ -303,7 +306,7 @@ impl Popup {
         picked
     }
 
-    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, version: &str, cmds: &mut Vec<UiCommand>) {
+    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, cmds: &mut Vec<UiCommand>) {
         ui.horizontal(|ui| {
             if icon_button(ui, "Back", glyphs::back).clicked() {
                 self.go(Page::Main);
@@ -362,18 +365,30 @@ impl Popup {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(egui::RichText::new(format!("v{version} · ")).font(theme::small()).color(MUTE));
-            let galley = ui.painter().layout_no_wrap("Credits".into(), theme::small(), MUTE);
-            let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x, 24.0), Sense::click());
-            let open = self.credits_open;
-            response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "Credits"));
-            ui.ctx().accesskit_node_builder(response.id, |b| b.set_expanded(open));
-            let color = if response.hovered() || response.has_focus() { INK } else { MUTE };
-            let text_top = rect.center().y - galley.size().y / 2.0;
-            let underline = text_top + galley.size().y + 1.5;
-            ui.painter().galley(pos2(rect.left(), text_top), galley, color);
-            ui.painter().line_segment([pos2(rect.left(), underline), pos2(rect.right(), underline)], Stroke::new(1.0, color));
-            focus_ring(ui, &response);
-            if response.clicked() {
+            match update {
+                UpdateState::Checking => {
+                    ui.label(egui::RichText::new("Checking…").font(theme::small()).color(MUTE));
+                }
+                UpdateState::Available(Release { version, url }) => {
+                    if footer_button(ui, &format!("v{version} available"), INK).clicked() {
+                        cmds.push(UiCommand::OpenRelease(url.clone()));
+                    }
+                }
+                _ => {
+                    let text = match update {
+                        UpdateState::UpToDate => "Up to date",
+                        UpdateState::Failed => "Couldn't check",
+                        _ => "Check for updates",
+                    };
+                    if footer_button(ui, text, MUTE).clicked() {
+                        cmds.push(UiCommand::CheckForUpdates);
+                    }
+                }
+            }
+            ui.label(egui::RichText::new(" · ").font(theme::small()).color(MUTE));
+            let credits = footer_button(ui, "Credits", MUTE);
+            ui.ctx().accesskit_node_builder(credits.id, |b| b.set_expanded(self.credits_open));
+            if credits.clicked() {
                 self.credits_open = !self.credits_open;
             }
         });
@@ -386,6 +401,19 @@ impl Popup {
             );
         }
     }
+}
+
+fn footer_button(ui: &mut Ui, text: &str, color: Color32) -> Response {
+    let galley = ui.painter().layout_no_wrap(text.into(), theme::small(), color);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x, 24.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
+    let color = if response.hovered() || response.has_focus() { INK } else { color };
+    let text_top = rect.center().y - galley.size().y / 2.0;
+    let underline = text_top + galley.size().y + 1.5;
+    ui.painter().galley(pos2(rect.left(), text_top), galley, color);
+    ui.painter().line_segment([pos2(rect.left(), underline), pos2(rect.right(), underline)], Stroke::new(1.0, color));
+    focus_ring(ui, &response);
+    response
 }
 
 fn dotted_hline(painter: &Painter, x0: f32, x1: f32, y: f32) {
@@ -635,10 +663,10 @@ mod tests {
             .to_vec()
     }
 
-    fn frame(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
+    fn frame(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, update: &UpdateState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
         let mut cmds = vec![];
         let mut out = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
-            cmds = popup.show(ui, screen, &Settings::default(), speaker, "1.0.0");
+            cmds = popup.show(ui, screen, &Settings::default(), speaker, update, "1.0.0");
         });
         out.textures_delta.clear();
         (cmds, out.platform_output.accesskit_update.expect("accesskit is on"))
@@ -662,14 +690,58 @@ mod tests {
         ctx
     }
 
+    fn settings_frame(ctx: &egui::Context, popup: &mut Popup, update: &UpdateState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
+        frame(ctx, popup, &Screen::NoDevices, SpeakerState::default(), update, events)
+    }
+
+    fn click_footer(update: UpdateState, label: &str) -> Vec<UiCommand> {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let (_, tree) = settings_frame(&ctx, &mut popup, &update, vec![]);
+        settings_frame(&ctx, &mut popup, &update, click(&tree, label)).0
+    }
+
+    #[test]
+    fn clicking_check_for_updates_asks_for_a_check() {
+        let cmds = click_footer(UpdateState::Idle, "Check for updates");
+        assert!(cmds.contains(&UiCommand::CheckForUpdates), "{cmds:?}");
+    }
+
+    #[test]
+    fn an_available_update_opens_its_release_page() {
+        let url = "https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0".to_string();
+        let update = UpdateState::Available(Release { version: "1.3.0".into(), url: url.clone() });
+        let cmds = click_footer(update, "v1.3.0 available");
+        assert!(cmds.contains(&UiCommand::OpenRelease(url)), "{cmds:?}");
+    }
+
+    #[test]
+    fn checking_is_not_clickable() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let (_, tree) = settings_frame(&ctx, &mut popup, &UpdateState::Checking, vec![]);
+        for label in ["Check for updates", "Up to date", "Couldn't check"] {
+            assert!(node(&tree, label).is_none(), "{label}");
+        }
+        assert!(node(&tree, "Checking…").is_none_or(|n| n.role() != egui::accesskit::Role::Button));
+    }
+
+    #[test]
+    fn a_failed_manual_check_can_be_retried() {
+        let cmds = click_footer(UpdateState::Failed, "Couldn't check");
+        assert!(cmds.contains(&UiCommand::CheckForUpdates), "{cmds:?}");
+    }
+
     #[test]
     fn ticking_show_as_speaker_asks_to_change_the_bluetooth_class() {
         let ctx = setup();
         let mut popup = Popup::default();
         popup.open_settings();
         let off = SpeakerState::default();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
-        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Show this PC as a speaker"));
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, click(&tree, "Show this PC as a speaker"));
         assert!(cmds.contains(&UiCommand::SetSpeakerClass(true)), "{cmds:?}");
     }
 
@@ -679,8 +751,8 @@ mod tests {
         let mut popup = Popup::default();
         popup.open_settings();
         let off = SpeakerState::default();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
-        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Even out loudness"));
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, click(&tree, "Even out loudness"));
         assert!(cmds.iter().any(|c| matches!(c, UiCommand::SetSwitches { even_loudness: true, .. })), "{cmds:?}");
     }
 
@@ -689,7 +761,7 @@ mod tests {
         let ctx = setup();
         let mut popup = Popup::default();
         popup.open_settings();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, SpeakerState { on: true, finishing: true, ..SpeakerState::default() }, vec![]);
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, SpeakerState { on: true, finishing: true, ..SpeakerState::default() }, &UpdateState::Idle, vec![]);
         let option = node(&tree, "Show this PC as a speaker").expect("option");
         assert_eq!(option.description(), Some("Restart the PC to finish."));
     }
@@ -700,9 +772,9 @@ mod tests {
         let mut popup = Popup::default();
         popup.open_settings();
         let waiting = SpeakerState { pending: true, ..SpeakerState::default() };
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, vec![]);
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, &UpdateState::Idle, vec![]);
         assert_eq!(node(&tree, "Show this PC as a speaker").and_then(|n| n.description()), Some("Waiting for admin approval…"));
-        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, click(&tree, "Show this PC as a speaker"));
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, waiting, &UpdateState::Idle, click(&tree, "Show this PC as a speaker"));
         assert!(!cmds.iter().any(|c| matches!(c, UiCommand::SetSpeakerClass(_))), "{cmds:?}");
     }
 
@@ -712,7 +784,7 @@ mod tests {
         let mut popup = Popup::default();
         popup.open_settings();
         let refused = SpeakerState { failed: true, ..SpeakerState::default() };
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, refused, vec![]);
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, refused, &UpdateState::Idle, vec![]);
         assert_eq!(
             node(&tree, "Show this PC as a speaker").and_then(|n| n.description()),
             Some("Not changed: Windows didn't give admin rights.")
@@ -724,9 +796,9 @@ mod tests {
         let ctx = setup();
         let mut popup = Popup::default();
         let off = SpeakerState::default();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
-        frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Can't find this PC from your device?"));
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
+        frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, click(&tree, "Can't find this PC from your device?"));
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
         assert!(node(&tree, "Show this PC as a speaker").is_some());
     }
 
