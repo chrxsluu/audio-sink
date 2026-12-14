@@ -1,5 +1,6 @@
 use audio_sink::settings::Settings;
 use audio_sink::ui::{Popup, theme};
+use audio_sink::update::{Release, UpdateState};
 use audio_sink::view::{Row, RowAction, Screen, Status, Tone};
 use std::io::Write;
 
@@ -43,27 +44,34 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
     }
 }
 
-fn states() -> Vec<(&'static str, Screen, bool)> {
+fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
     let idle_rows = vec![
         row("fire", "Living Room TV", true, false),
         row("phone", "Phone", false, false),
         row("tab", "Tablet", true, false),
     ];
     vec![
-        ("Playing", current(status("", Tone::Normal, true), 0.6, false), false),
-        ("Output open", current(status("", Tone::Normal, true), 0.6, false), false),
-        ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false),
-        ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false),
-        ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false),
-        ("Switching", current(status("switching to Phone", Tone::Progress, false), 0.4, false), false),
-        ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false),
-        ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false),
-        ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false),
-        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is turned off.", Tone::Normal, false)), rows: idle_rows }, false),
-        ("Bluetooth off", Screen::NoBluetooth, false),
-        ("No devices", Screen::NoDevices, false),
-        ("Settings", Screen::NoDevices, true),
-        ("Credits open", Screen::NoDevices, true),
+        ("Playing", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
+        ("Output open", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
+        ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false, UpdateState::Idle),
+        ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false, UpdateState::Idle),
+        ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false, UpdateState::Idle),
+        ("Switching", current(status("switching to Phone", Tone::Progress, false), 0.4, false), false, UpdateState::Idle),
+        ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false, UpdateState::Idle),
+        ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
+        ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
+        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is turned off.", Tone::Normal, false)), rows: idle_rows }, false, UpdateState::Idle),
+        ("Bluetooth off", Screen::NoBluetooth, false, UpdateState::Idle),
+        ("No devices", Screen::NoDevices, false, UpdateState::Idle),
+        ("Settings", Screen::NoDevices, true, UpdateState::Idle),
+        ("Credits open", Screen::NoDevices, true, UpdateState::Idle),
+        (
+            "Update available",
+            Screen::NoDevices,
+            true,
+            UpdateState::Available(Release { version: "10.10.10".into(), url: "https://github.com/chrxsluu/audio-sink/releases/tag/v10.10.10".into() }),
+        ),
+        ("Checking", Screen::NoDevices, true, UpdateState::Checking),
     ]
 }
 
@@ -84,13 +92,13 @@ impl eframe::App for Preview {
             let mut popups = self.popups.iter_mut();
             for chunk in all.chunks(6) {
                 ui.horizontal_top(|ui| {
-                    for (name, screen, _) in chunk {
+                    for (name, screen, _, update) in chunk {
                         let popup = popups.next().unwrap();
                         ui.vertical(|ui| {
                             ui.set_width(theme::WIDTH);
                             ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
                             ui.add_space(4.0);
-                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), env!("CARGO_PKG_VERSION"));
+                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), update, env!("CARGO_PKG_VERSION"));
                         });
                     }
                 });
@@ -136,7 +144,7 @@ fn main() -> eframe::Result {
             cc.egui_ctx.set_zoom_factor(0.6);
             let popups = states()
                 .iter()
-                .map(|(name, _, settings)| {
+                .map(|(name, _, settings, _)| {
                     let mut p = Popup::default();
                     if *settings {
                         p.open_settings();

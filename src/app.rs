@@ -8,6 +8,7 @@ use crate::view::{self, AudioState, OutputDevice, Screen, TrayState};
 use crate::win::audio::Audio;
 use crate::win::bluetooth::Bluetooth;
 use crate::win::relay::Relay;
+use crate::update::{self, Release, UpdateState};
 use crate::win::{Emit, bt_class, system};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,7 @@ use std::thread::JoinHandle;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELAY_RETRY: Duration = Duration::from_secs(30);
 const BIND_INTERVAL: Duration = Duration::from_millis(100);
 const METER_INTERVAL: Duration = Duration::from_millis(50);
@@ -24,6 +26,7 @@ pub enum Msg {
     Input(Input),
     Ui(UiCommand),
     SpeakerClassDone { on: bool, changed: bool, previous: ClassValues },
+    UpdateChecked { manual: bool, result: Result<Release, String> },
 }
 
 #[derive(Clone)]
@@ -32,11 +35,12 @@ pub struct Snapshot {
     pub settings: Settings,
     pub speaker: SpeakerState,
     pub tray: (TrayState, String),
+    pub update: UpdateState,
 }
 
 impl Snapshot {
     pub fn new(settings: Settings) -> Snapshot {
-        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: (TrayState::Idle, "audio-sink".into()) }
+        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: (TrayState::Idle, "audio-sink".into()), update: UpdateState::Idle }
     }
 }
 
@@ -63,6 +67,10 @@ struct Worker {
     snapshot: Arc<Mutex<Snapshot>>,
     tray: TrayHandle,
     repaint: egui::Context,
+    update: UpdateState,
+    checking: bool,
+    manual_waiting: bool,
+    next_update: Instant,
 }
 
 pub fn emitter(tx: Sender<Msg>) -> Emit {
@@ -106,6 +114,10 @@ pub fn spawn_engine(
             snapshot,
             tray,
             repaint,
+            update: UpdateState::Idle,
+            checking: false,
+            manual_waiting: false,
+            next_update: Instant::now(),
         };
         w.input(Input::Startup);
         let mut next_sample = Instant::now();
@@ -123,6 +135,7 @@ pub fn spawn_engine(
             match rx.recv_timeout(wait) {
                 Ok(Msg::Input(i)) => w.input(i),
                 Ok(Msg::SpeakerClassDone { on, changed, previous }) => w.speaker_class_done(on, changed, previous),
+                Ok(Msg::UpdateChecked { manual, result }) => w.update_checked(manual, result),
                 Ok(Msg::Ui(cmd)) => {
                     if w.ui(cmd) {
                         next_sample = Instant::now();
@@ -132,6 +145,10 @@ pub fn spawn_engine(
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             let now = Instant::now();
+            if now >= w.next_update && !w.checking {
+                w.check_updates(false);
+                w.next_update = now + Duration::from_secs(24 * 3600);
+            }
             if now >= next_sample {
                 w.input(Input::Tick);
                 next_sample = Instant::now() + w.sample();
@@ -365,6 +382,14 @@ impl Worker {
                 system::open_url(&settings::data_dir().to_string_lossy());
                 return false;
             }
+            UiCommand::CheckForUpdates => {
+                self.check_updates(true);
+                return false;
+            }
+            UiCommand::OpenRelease(url) => {
+                system::open_url(&url);
+                return false;
+            }
             UiCommand::Quit => {
                 let effects = self.engine.step(Input::Suspend, Instant::now());
                 self.reconcile();
@@ -451,6 +476,38 @@ impl Worker {
         decision.next_wake
     }
 
+    fn check_updates(&mut self, manual: bool) {
+        if manual {
+            self.update = UpdateState::Checking;
+            self.manual_waiting = true;
+        }
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let result = crate::win::update::fetch_latest(&format!("audio-sink/{}", VERSION))
+                .and_then(|body| update::parse_latest(&body).ok_or_else(|| "unexpected reply".to_string()));
+            let _ = tx.send(Msg::UpdateChecked { manual, result });
+        });
+    }
+
+    fn update_checked(&mut self, manual: bool, result: Result<Release, String>) {
+        self.checking = false;
+        self.update = update::finish(&self.update, self.manual_waiting, VERSION, result.as_ref().ok());
+        self.manual_waiting = false;
+        if !manual {
+            self.next_update = Instant::now() + update::next_check(result.is_ok());
+        }
+        let outcome = match (&result, &self.update) {
+            (Err(reason), _) => format!("failed: {reason}"),
+            (_, UpdateState::Available(release)) => format!("v{} available", release.version),
+            _ => "up to date".to_string(),
+        };
+        system::log(&format!("update check ({}): {outcome}", if manual { "manual" } else { "auto" }));
+    }
+
     fn speaker_class_done(&mut self, on: bool, changed: bool, previous: ClassValues) {
         system::log(&format!("bluetooth class {}: {}", if on { "set to speaker" } else { "restored" }, if changed { "done" } else { "not changed" }));
         self.speaker = SpeakerState { pending: false, failed: !changed, ..self.speaker };
@@ -511,6 +568,7 @@ impl Worker {
             settings: self.engine.settings().clone(),
             speaker: self.speaker,
             tray: view::tray(&self.engine, &audio),
+            update: self.update.clone(),
         };
         self.tray.set(snapshot.tray.0, &snapshot.tray.1);
         *self.snapshot.lock().unwrap() = snapshot;
