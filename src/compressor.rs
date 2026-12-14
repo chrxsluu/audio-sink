@@ -18,7 +18,7 @@ pub struct Compressor {
 impl Compressor {
     pub fn new(rate: u32, tuning: CompressorTuning) -> Compressor {
         let threshold_db = tuning.threshold_db.unwrap_or(-24.0);
-        let ratio = tuning.ratio.unwrap_or(3.0);
+        let ratio = tuning.ratio.unwrap_or(3.0).max(1.0);
         let coefficient = |tau: f32| (-1.0 / (tau * rate as f32)).exp();
         Compressor {
             threshold_db,
@@ -144,6 +144,14 @@ mod tests {
     #[test]
     fn tuning_overrides_threshold_and_ratio() {
         let tuning = CompressorTuning { threshold_db: Some(-30.0), ratio: Some(1.0) };
+        let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
+        run(tuning, &mut x);
+        assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);
+    }
+
+    #[test]
+    fn a_ratio_below_one_leaves_the_signal_untouched() {
+        let tuning = CompressorTuning { threshold_db: None, ratio: Some(0.0) };
         let mut x = tone(RATE, RATE as usize, db(-6.0), db(-6.0));
         run(tuning, &mut x);
         assert!((peak_db(tail(&x, 0.5), 0) + 6.0).abs() <= 0.5);
