@@ -4,7 +4,7 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.3.0] - 2026-12-13
 
 - feat: **Check for updates** in Settings: audio-sink asks GitHub for the latest release at launch and once a day, and shows `v<x.y.z> available` in the Settings footer with a link to the release page. The footer also has a **Check for updates** button.
 
@@ -109,6 +109,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.3.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0
 [1.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.2.0
 [1.1.1]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.1.1
 [1.1.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.1.0
