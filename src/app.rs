@@ -332,8 +332,8 @@ impl Worker {
             UiCommand::TurnOff(id) => Input::TurnOff { id },
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
-            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
-                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence }
+            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
+                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
             }
             UiCommand::RestartAudio => {
                 self.manual = true;

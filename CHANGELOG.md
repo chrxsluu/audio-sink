@@ -6,6 +6,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 
 ## [Unreleased]
 
+- feat: **Even out loudness** in Settings: a compressor that brings quiet dialogue up and holds loud scenes down, on any output.
 - chore: Dependabot checks the Rust crates and GitHub Actions weekly, and every pull request is built and tested on Windows.
 - deps: actions/checkout 4 → 7 in the build workflows.
 

@@ -27,7 +27,7 @@ pub enum UiCommand {
     SetVolume(String, u8),
     SetOutput(String, Option<crate::settings::OutputChoice>),
     RestartAudio,
-    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
     OpenBluetoothSettings,
     OpenLogFolder,
     Quit,
@@ -312,12 +312,13 @@ impl Popup {
             ui.label(egui::RichText::new("Settings").font(theme::strong(14.0)));
         });
         ui.add_space(14.0);
-        let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence);
-        let options: [(&mut bool, &str, &str); 4] = [
+        let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence, settings.even_loudness);
+        let options: [(&mut bool, &str, &str); 5] = [
             (&mut s.0, "Start with Windows", "Runs in the tray when you sign in."),
             (&mut s.1, "Let devices connect on their own", "A paired device can start playing here without a click on the PC."),
             (&mut s.2, "Reconnect after a drop", "Tries again for about a minute if the link drops."),
             (&mut s.3, "Fix silent audio", "Restarts the sound when a device says it's playing but nothing comes through."),
+            (&mut s.4, "Even out loudness", "Brings quiet voices up and loud scenes down. Adds a few milliseconds of delay on Windows default."),
         ];
         let mut changed = false;
         dotted_hline(ui.painter(), ui.cursor().min.x, ui.cursor().min.x + ui.available_width(), ui.cursor().min.y);
@@ -330,6 +331,7 @@ impl Popup {
                 allow_incoming: s.1,
                 reconnect: s.2,
                 fix_silence: s.3,
+                even_loudness: s.4,
             });
         }
         let mut on = speaker.on;
@@ -669,6 +671,17 @@ mod tests {
         let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
         let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Show this PC as a speaker"));
         assert!(cmds.contains(&UiCommand::SetSpeakerClass(true)), "{cmds:?}");
+    }
+
+    #[test]
+    fn ticking_even_out_loudness_sends_the_switch() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let off = SpeakerState::default();
+        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, vec![]);
+        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, click(&tree, "Even out loudness"));
+        assert!(cmds.iter().any(|c| matches!(c, UiCommand::SetSwitches { even_loudness: true, .. })), "{cmds:?}");
     }
 
     #[test]

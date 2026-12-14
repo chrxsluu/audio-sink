@@ -10,10 +10,13 @@ pub struct Settings {
     pub allow_incoming: bool,
     pub reconnect: bool,
     pub fix_silence: bool,
+    pub even_loudness: bool,
     pub last_device: Option<String>,
     pub devices: BTreeMap<String, DeviceSettings>,
     #[serde(skip_serializing_if = "RelayTuning::is_unset")]
     pub relay: RelayTuning,
+    #[serde(skip_serializing_if = "CompressorTuning::is_unset")]
+    pub compressor: CompressorTuning,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bluetooth_class_backup: Option<crate::speaker_class::ClassValues>,
 }
@@ -66,9 +69,11 @@ impl Default for Settings {
             allow_incoming: true,
             reconnect: true,
             fix_silence: true,
+            even_loudness: false,
             last_device: None,
             devices: BTreeMap::new(),
             relay: RelayTuning::default(),
+            compressor: CompressorTuning::default(),
             bluetooth_class_backup: None,
         }
     }
@@ -191,6 +196,26 @@ mod tests {
         assert_eq!((loaded.relay.queue_ms, loaded.relay.buffer_ms), (Some(8.5), Some(10.0)));
         save(&path, &Settings::default()).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("relay"));
+    }
+
+    #[test]
+    fn even_loudness_is_off_by_default_and_old_files_load() {
+        assert!(!Settings::default().even_loudness);
+        let dir = temp_dir("even-loudness");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"reconnect":false}"#).unwrap();
+        assert!(!load(&path).even_loudness);
+    }
+
+    #[test]
+    fn compressor_tuning_is_read_but_not_written_unless_set() {
+        let dir = temp_dir("compressor-tuning");
+        let path = dir.join("settings.json");
+        fs::write(&path, r#"{"compressor":{"threshold_db":-30,"ratio":2}}"#).unwrap();
+        let loaded = load(&path);
+        assert_eq!((loaded.compressor.threshold_db, loaded.compressor.ratio), (Some(-30.0), Some(2.0)));
+        save(&path, &Settings::default()).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("compressor"));
     }
 
     #[test]
