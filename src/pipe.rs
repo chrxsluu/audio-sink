@@ -1,3 +1,4 @@
+use crate::compressor::Compressor;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Adjustable, Async, FixedAsync, Resampler, SincInterpolationParameters, WindowFunction};
 use std::collections::VecDeque;
@@ -31,6 +32,7 @@ pub struct Pipe {
     primed: bool,
     underruns: u32,
     peak: f32,
+    compressor: Option<Compressor>,
 }
 
 impl Pipe {
@@ -52,7 +54,12 @@ impl Pipe {
             primed: false,
             underruns: 0,
             peak: 0.0,
+            compressor: None,
         }
+    }
+
+    pub fn set_compressor(&mut self, compressor: Option<Compressor>) {
+        self.compressor = compressor;
     }
 
     pub fn push(&mut self, interleaved: &[f32]) {
@@ -69,7 +76,11 @@ impl Pipe {
             let mut output = InterleavedSlice::new_mut(&mut self.scratch, 2, out_frames).expect("output size");
             let Ok((read, written)) = self.resampler.process_into_buffer(&input, &mut output, None) else { break };
             used += read * 2;
-            self.queue.extend(&self.scratch[..written * 2]);
+            let produced = &mut self.scratch[..written * 2];
+            if let Some(compressor) = &mut self.compressor {
+                compressor.process(produced);
+            }
+            self.queue.extend(&*produced);
         }
         self.pending.drain(..used);
         if self.queued_frames() > 4 * self.target {
@@ -138,6 +149,7 @@ impl Pipe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::CompressorTuning;
 
     fn tone(rate: u32, channels: u16, frames: usize, start: usize, hz: f32) -> Vec<f32> {
         (start..start + frames)
@@ -353,5 +365,15 @@ mod tests {
         let mut p = Pipe::new(48_000, 2, 48_000, 2, target);
         p.push(&tone(48_000, 2, 48_000, 0, 440.0));
         assert!(p.queued_frames() <= 4 * target, "{}", p.queued_frames());
+    }
+
+    #[test]
+    fn compressor_runs_after_the_meter() {
+        let mut p = Pipe::new(48_000, 2, 48_000, 2, 256);
+        p.set_compressor(Some(Compressor::new(48_000, CompressorTuning::default())));
+        let out = run(&mut p, 48_000, 2, 128, 2, 128, 2.0, 440.0);
+        assert!((p.take_peak() - 0.5).abs() < 0.01);
+        let peak = out[out.len() / 2..].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!((0.28..0.36).contains(&peak), "{peak}");
     }
 }

@@ -261,7 +261,7 @@ impl Worker {
             if !retrying {
                 self.audio.set_mute(&device, true);
             }
-            match Relay::start(&capture, &render, volume, self.engine.settings().relay) {
+            match Relay::start(&capture, &render, volume, self.engine.settings().relay, settings::CompressorTuning::default(), false) {
                 Ok(relay) => {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
