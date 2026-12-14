@@ -5,6 +5,7 @@ pub mod outputs;
 pub mod popup;
 pub mod relay;
 pub mod system;
+pub mod update;
 
 use crate::engine::Input;
 use std::sync::Arc;

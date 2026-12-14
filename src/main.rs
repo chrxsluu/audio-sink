@@ -69,13 +69,13 @@ mod windows_main {
                 self.hide();
             }
             let snapshot = self.snapshot.lock().unwrap().clone();
-            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, &audio_sink::update::UpdateState::Idle, VERSION));
+            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, &snapshot.update, VERSION));
             let mut hide = false;
             for cmd in response.inner {
                 match cmd {
                     UiCommand::Close => hide = true,
                     other => {
-                        hide |= matches!(other, UiCommand::OpenBluetoothSettings | UiCommand::OpenLogFolder);
+                        hide |= matches!(other, UiCommand::OpenBluetoothSettings | UiCommand::OpenLogFolder | UiCommand::OpenRelease(_));
                         let _ = self.tx.send(Msg::Ui(other));
                     }
                 }

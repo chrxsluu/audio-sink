@@ -11,6 +11,7 @@ It's a rewrite of [AudioPlaybackConnector](https://github.com/ysc3839/AudioPlayb
 - If the link drops, it tries again for about a minute, then waits for the device to come back.
 - Each device keeps its own volume, separate from the Windows volume, and gets it back every time it connects.
 - It never shows notifications or plays sounds. Problems show on the tray icon and in the popup.
+- It checks GitHub for a newer release at launch and once a day, contacting only api.github.com, and shows the result in Settings.
 
 ## Requirements
 
