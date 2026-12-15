@@ -4,9 +4,9 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-14
 
-- feat: **Update in place**: Settings installs a newer release with one click (checked against its sha256) and restarts on it
+- feat: **Update in place**: when a newer release is out, the Settings footer shows **Update to v<x.y.z>** in place of the link to the release page. One click downloads the new `audio-sink.exe` from GitHub, checks it against the release's sha256, swaps it in at the same path and restarts on it, a cut of about a second. If the download or the check fails, the footer says `Update failed, retry` and the running version keeps playing.
 
 ## [1.4.0] - 2026-12-14
 
@@ -118,6 +118,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.5.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.5.0
 [1.4.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.4.0
 [1.3.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0
 [1.2.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.2.0
