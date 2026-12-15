@@ -386,10 +386,7 @@ impl Worker {
                 self.check_updates(true);
                 return false;
             }
-            UiCommand::OpenRelease(url) => {
-                system::open_url(&url);
-                return false;
-            }
+            UiCommand::Update => return false,
             UiCommand::Quit => {
                 let effects = self.engine.step(Input::Suspend, Instant::now());
                 self.reconcile();

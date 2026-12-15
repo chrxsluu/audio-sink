@@ -75,7 +75,7 @@ mod windows_main {
                 match cmd {
                     UiCommand::Close => hide = true,
                     other => {
-                        hide |= matches!(other, UiCommand::OpenBluetoothSettings | UiCommand::OpenLogFolder | UiCommand::OpenRelease(_));
+                        hide |= matches!(other, UiCommand::OpenBluetoothSettings | UiCommand::OpenLogFolder);
                         let _ = self.tx.send(Msg::Ui(other));
                     }
                 }

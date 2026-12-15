@@ -65,14 +65,15 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
         ("No devices", Screen::NoDevices, false, UpdateState::Idle),
         ("Settings", Screen::NoDevices, true, UpdateState::Idle),
         ("Credits open", Screen::NoDevices, true, UpdateState::Idle),
-        (
-            "Update available",
-            Screen::NoDevices,
-            true,
-            UpdateState::Available(Release { version: "10.10.10".into(), url: "https://github.com/chrxsluu/audio-sink/releases/tag/v10.10.10".into(), sha256: "0".repeat(64), size: 1 }),
-        ),
+        ("Update available", Screen::NoDevices, true, UpdateState::Available(update_release())),
+        ("Updating", Screen::NoDevices, true, UpdateState::Installing(update_release(), 100)),
+        ("Update failed", Screen::NoDevices, true, UpdateState::InstallFailed(update_release())),
         ("Checking", Screen::NoDevices, true, UpdateState::Checking),
     ]
+}
+
+fn update_release() -> Release {
+    Release { version: "10.10.10".into(), sha256: "0".repeat(64), size: 1 }
 }
 
 struct Preview {

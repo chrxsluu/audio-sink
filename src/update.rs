@@ -3,14 +3,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-const RELEASE_PAGE: &str = "https://github.com/chrxsluu/audio-sink/releases/tag/v";
 const ASSET: &str = "audio-sink.exe";
 const TRUSTED_HOSTS: [&str; 3] = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub version: String,
-    pub url: String,
     pub sha256: String,
     pub size: u64,
 }
@@ -38,14 +36,14 @@ pub fn parse_latest(body: &str) -> Option<Release> {
     let version = v["tag_name"].as_str()?.strip_prefix('v')?;
     triple(version)?;
     let url = v["html_url"].as_str()?;
-    if url != format!("{RELEASE_PAGE}{version}") {
+    if url != format!("https://github.com/chrxsluu/audio-sink/releases/tag/v{version}") {
         return None;
     }
     let asset = v["assets"].as_array()?.iter().find(|a| a["name"] == ASSET)?;
     let sha256 = asset["digest"].as_str()?.strip_prefix("sha256:")?.to_ascii_lowercase();
     let size = asset["size"].as_u64().filter(|&n| n > 0)?;
     (sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then(|| Release { version: version.into(), url: url.into(), sha256, size })
+        .then(|| Release { version: version.into(), sha256, size })
 }
 
 pub fn download_url(version: &str) -> String {
@@ -130,7 +128,7 @@ mod tests {
 
     #[test]
     fn a_release_reply_parses() {
-        assert_eq!(parse_latest(BODY), Some(Release { version: "1.3.0".into(), url: "https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0".into(), sha256: DIGEST.into(), size: 11286016 }));
+        assert_eq!(parse_latest(BODY), Some(Release { version: "1.3.0".into(), sha256: DIGEST.into(), size: 11286016 }));
     }
 
     #[test]
@@ -205,7 +203,7 @@ mod tests {
 
     #[test]
     fn a_short_or_wrong_download_is_refused() {
-        let abc = Release { version: "1.3.0".into(), url: String::new(), size: 3,
+        let abc = Release { version: "1.3.0".into(), size: 3,
             sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into() };
         let digest: [u8; 32] = std::array::from_fn(|i| u8::from_str_radix(&abc.sha256[2 * i..2 * i + 2], 16).unwrap());
         assert_eq!(verify(&abc, 3, &digest), Ok(()));

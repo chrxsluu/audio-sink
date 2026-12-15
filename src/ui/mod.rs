@@ -32,7 +32,7 @@ pub enum UiCommand {
     OpenBluetoothSettings,
     OpenLogFolder,
     CheckForUpdates,
-    OpenRelease(String),
+    Update,
     Quit,
     Close,
     Visible(bool),
@@ -369,9 +369,17 @@ impl Popup {
                 UpdateState::Checking => {
                     ui.label(egui::RichText::new("Checking…").font(theme::small()).color(MUTE));
                 }
-                UpdateState::Available(Release { version, url, .. }) => {
-                    if footer_button(ui, &format!("v{version} available"), INK).clicked() {
-                        cmds.push(UiCommand::OpenRelease(url.clone()));
+                UpdateState::Installing(_, percent) => {
+                    ui.label(egui::RichText::new(format!("Updating… {percent}%")).font(theme::small()).color(MUTE));
+                }
+                UpdateState::Available(Release { version, .. }) => {
+                    if footer_button(ui, &format!("Update to v{version}"), INK).clicked() {
+                        cmds.push(UiCommand::Update);
+                    }
+                }
+                UpdateState::InstallFailed(_) => {
+                    if footer_button(ui, "Update failed, retry", INK).clicked() {
+                        cmds.push(UiCommand::Update);
                     }
                 }
                 _ => {
@@ -708,12 +716,37 @@ mod tests {
         assert!(cmds.contains(&UiCommand::CheckForUpdates), "{cmds:?}");
     }
 
+    fn release() -> Release {
+        Release { version: "1.5.0".into(), sha256: "0".repeat(64), size: 1 }
+    }
+
     #[test]
-    fn an_available_update_opens_its_release_page() {
-        let url = "https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0".to_string();
-        let update = UpdateState::Available(Release { version: "1.3.0".into(), url: url.clone(), sha256: "0".repeat(64), size: 1 });
-        let cmds = click_footer(update, "v1.3.0 available");
-        assert!(cmds.contains(&UiCommand::OpenRelease(url)), "{cmds:?}");
+    fn an_available_update_installs_on_click() {
+        let cmds = click_footer(UpdateState::Available(release()), "Update to v1.5.0");
+        assert!(cmds.contains(&UiCommand::Update), "{cmds:?}");
+    }
+
+    #[test]
+    fn updating_shows_progress_and_is_not_clickable() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        let update = UpdateState::Installing(release(), 42);
+        let (_, tree) = settings_frame(&ctx, &mut popup, &update, vec![]);
+        assert!(node(&tree, "Updating… 42%").is_none(), "must not be a button");
+        let drawn = tree.nodes.iter().map(|(_, n)| n).find(|n| n.value() == Some("Updating… 42%")).expect("progress is drawn");
+        assert_ne!(drawn.role(), egui::accesskit::Role::Button);
+        let b = drawn.bounds().expect("bounds");
+        let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        let button = |pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let (cmds, _) = settings_frame(&ctx, &mut popup, &update, vec![Event::PointerMoved(at), button(true), button(false)]);
+        assert!(cmds.is_empty(), "{cmds:?}");
+    }
+
+    #[test]
+    fn a_failed_update_can_be_retried() {
+        let cmds = click_footer(UpdateState::InstallFailed(release()), "Update failed, retry");
+        assert!(cmds.contains(&UiCommand::Update), "{cmds:?}");
     }
 
     #[test]
