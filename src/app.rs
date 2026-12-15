@@ -27,6 +27,8 @@ pub enum Msg {
     Ui(UiCommand),
     SpeakerClassDone { on: bool, changed: bool, previous: ClassValues },
     UpdateChecked { manual: bool, result: Result<Release, String> },
+    UpdateProgress(u8),
+    UpdateDownloaded(Result<Vec<u8>, String>),
 }
 
 #[derive(Clone)]
@@ -136,6 +138,8 @@ pub fn spawn_engine(
                 Ok(Msg::Input(i)) => w.input(i),
                 Ok(Msg::SpeakerClassDone { on, changed, previous }) => w.speaker_class_done(on, changed, previous),
                 Ok(Msg::UpdateChecked { manual, result }) => w.update_checked(manual, result),
+                Ok(Msg::UpdateProgress(p)) => w.update_progress(p),
+                Ok(Msg::UpdateDownloaded(result)) => w.update_downloaded(result),
                 Ok(Msg::Ui(cmd)) => {
                     if w.ui(cmd) {
                         next_sample = Instant::now();
@@ -386,21 +390,12 @@ impl Worker {
                 self.check_updates(true);
                 return false;
             }
-            UiCommand::OpenRelease(url) => {
-                system::open_url(&url);
+            UiCommand::Update => {
+                self.start_update();
                 return false;
             }
             UiCommand::Quit => {
-                let effects = self.engine.step(Input::Suspend, Instant::now());
-                self.reconcile();
-                self.follow_playing();
-                for effect in effects {
-                    self.apply(&effect);
-                }
-                if let Err(e) = settings::save(&self.path, self.engine.settings()) {
-                    system::log(&format!("save failed: {e}"));
-                }
-                self.tray.remove();
+                self.shutdown();
                 std::process::exit(0);
             }
             UiCommand::Close => return false,
@@ -416,6 +411,19 @@ impl Worker {
         };
         self.input(input);
         false
+    }
+
+    fn shutdown(&mut self) {
+        let effects = self.engine.step(Input::Suspend, Instant::now());
+        self.reconcile();
+        self.follow_playing();
+        for effect in effects {
+            self.apply(&effect);
+        }
+        if let Err(e) = settings::save(&self.path, self.engine.settings()) {
+            system::log(&format!("save failed: {e}"));
+        }
+        self.tray.remove();
     }
 
     fn sample(&mut self) -> Duration {
@@ -506,6 +514,68 @@ impl Worker {
             _ => "up to date".to_string(),
         };
         system::log(&format!("update check ({}): {outcome}", if manual { "manual" } else { "auto" }));
+    }
+
+    fn start_update(&mut self) {
+        let (UpdateState::Available(release) | UpdateState::InstallFailed(release)) = self.update.clone() else {
+            return;
+        };
+        system::log(&format!("update: downloading v{}", release.version));
+        self.update = UpdateState::Installing(release.clone(), 0);
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let progress = |p| {
+                let _ = tx.send(Msg::UpdateProgress(p));
+            };
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::win::update::download(&release, &format!("audio-sink/{}", VERSION), progress)
+            }))
+            .unwrap_or_else(|_| Err("download thread panicked".into()));
+            let _ = tx.send(Msg::UpdateDownloaded(result));
+        });
+    }
+
+    fn update_progress(&mut self, percent: u8) {
+        if let UpdateState::Installing(release, _) = &self.update {
+            self.update = UpdateState::Installing(release.clone(), percent);
+        }
+    }
+
+    fn update_downloaded(&mut self, result: Result<Vec<u8>, String>) {
+        let UpdateState::Installing(release, _) = self.update.clone() else {
+            return;
+        };
+        let fail = |w: &mut Worker, reason: &dyn std::fmt::Display| {
+            system::log(&format!("update: failed: {reason}"));
+            w.update = UpdateState::InstallFailed(release.clone());
+        };
+        let bytes = match result {
+            Ok(bytes) => bytes,
+            Err(e) => return fail(self, &e),
+        };
+        system::log(&format!("update: downloaded v{} ({} bytes, sha256 ok)", release.version, bytes.len()));
+        let exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(e) => return fail(self, &e),
+        };
+        let staged = update::aside(&exe, "new");
+        if let Err(e) = std::fs::write(&staged, bytes).and_then(|()| update::swap_in(&exe)) {
+            let _ = std::fs::remove_file(&staged);
+            return fail(self, &e);
+        }
+        system::log(&format!("update: installed v{}, restarting", release.version));
+        self.shutdown();
+        system::release_instance();
+        if let Err(e) = system::spawn(&exe, &["--updated"]) {
+            match update::swap_back(&exe) {
+                Ok(()) => system::log(&format!("update: restart failed: {e}, rolled back")),
+                Err(e2) => system::log(&format!("update: restart failed: {e}, rollback failed: {e2}")),
+            }
+            if let Err(e3) = system::spawn(&exe, &[]) {
+                system::log(&format!("update: starting the old version failed: {e3}"));
+            }
+        }
+        std::process::exit(0);
     }
 
     fn speaker_class_done(&mut self, on: bool, changed: bool, previous: ClassValues) {

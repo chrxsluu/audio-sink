@@ -24,6 +24,8 @@ Windows 10 version 2004 or newer, a Bluetooth adapter that supports A2DP, and th
 
 It starts with Windows from then on. To stop that, turn off **Start with Windows** in Settings.
 
+Once it's installed, **Update to v<x>** in Settings replaces the exe in place and restarts it. The download comes only from GitHub and is checked against the release's sha256.
+
 ## Using it
 
 Click the tray icon to open the popup:
