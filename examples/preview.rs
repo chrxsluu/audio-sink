@@ -69,7 +69,7 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
             "Update available",
             Screen::NoDevices,
             true,
-            UpdateState::Available(Release { version: "10.10.10".into(), url: "https://github.com/chrxsluu/audio-sink/releases/tag/v10.10.10".into() }),
+            UpdateState::Available(Release { version: "10.10.10".into(), url: "https://github.com/chrxsluu/audio-sink/releases/tag/v10.10.10".into(), sha256: "0".repeat(64), size: 1 }),
         ),
         ("Checking", Screen::NoDevices, true, UpdateState::Checking),
     ]

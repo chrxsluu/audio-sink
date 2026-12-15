@@ -369,7 +369,7 @@ impl Popup {
                 UpdateState::Checking => {
                     ui.label(egui::RichText::new("Checking…").font(theme::small()).color(MUTE));
                 }
-                UpdateState::Available(Release { version, url }) => {
+                UpdateState::Available(Release { version, url, .. }) => {
                     if footer_button(ui, &format!("v{version} available"), INK).clicked() {
                         cmds.push(UiCommand::OpenRelease(url.clone()));
                     }
@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn an_available_update_opens_its_release_page() {
         let url = "https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0".to_string();
-        let update = UpdateState::Available(Release { version: "1.3.0".into(), url: url.clone() });
+        let update = UpdateState::Available(Release { version: "1.3.0".into(), url: url.clone(), sha256: "0".repeat(64), size: 1 });
         let cmds = click_footer(update, "v1.3.0 available");
         assert!(cmds.contains(&UiCommand::OpenRelease(url)), "{cmds:?}");
     }
