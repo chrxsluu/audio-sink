@@ -92,10 +92,11 @@ pub fn swap_back(exe: &Path) -> io::Result<()> {
 }
 
 pub fn remove_leftovers(exe: &Path) -> bool {
-    ["old", "new"].iter().all(|s| {
+    let cleared = ["old", "new"].map(|s| {
         let p = aside(exe, s);
         !p.exists() || std::fs::remove_file(&p).is_ok()
-    })
+    });
+    cleared.iter().all(|&c| c)
 }
 
 pub fn newer(current: &str, latest: &str) -> bool {
@@ -244,6 +245,17 @@ mod tests {
         assert_eq!(read(&exe), "old");
         assert!(remove_leftovers(&exe));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn an_unremovable_old_exe_does_not_stop_the_new_one_going() {
+        let dir = exe_dir("leftovers-both");
+        let exe = dir.join("audio-sink.exe");
+        let old = aside(&exe, "old");
+        std::fs::create_dir_all(old.join("locked")).unwrap();
+        std::fs::write(aside(&exe, "new"), "new").unwrap();
+        assert!(!remove_leftovers(&exe));
+        assert!(!aside(&exe, "new").exists());
     }
 
     #[test]

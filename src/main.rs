@@ -114,6 +114,22 @@ mod windows_main {
         }
     }
 
+    fn clear_update_leftovers() {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let had_leftovers = ["old", "new"].iter().any(|s| audio_sink::update::aside(&exe, s).exists());
+        std::thread::spawn(move || {
+            for _ in 0..20 {
+                if audio_sink::update::remove_leftovers(&exe) {
+                    if had_leftovers {
+                        system::log("removed leftover exe after update");
+                    }
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+    }
+
     pub fn main() -> eframe::Result {
         let args: Vec<String> = std::env::args_os().skip(1).filter_map(|a| a.into_string().ok()).collect();
         if let Some(target) = audio_sink::speaker_class::parse_helper_args(&args) {
@@ -125,12 +141,19 @@ mod windows_main {
             default_hook(info);
         }));
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-        let how = if args.iter().any(|a| a == "--startup") { "at sign-in" } else { "by hand" };
+        let how = if args.iter().any(|a| a == "--updated") {
+            "after update"
+        } else if args.iter().any(|a| a == "--startup") {
+            "at sign-in"
+        } else {
+            "by hand"
+        };
         system::log(&format!("launch v{VERSION} {how}: {exe}"));
         let Some(instance) = system::single_instance() else {
             system::log("already running, showing the popup of the running copy");
             return Ok(());
         };
+        clear_update_leftovers();
         let settings = settings::load(&settings::data_dir().join("settings.json"));
         match system::set_run_at_startup(settings.start_with_windows) {
             Ok(()) => system::log(&format!("start with Windows: {}", if settings.start_with_windows { "on" } else { "off" })),

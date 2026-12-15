@@ -2,7 +2,9 @@ use super::Emit;
 use crate::engine::Input;
 use std::ffi::c_void;
 use std::io::{self, Write};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
+use std::path::Path;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Power::{
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, PowerRegisterSuspendResumeNotification,
 };
@@ -20,9 +22,21 @@ use windows::core::{HSTRING, w};
 
 const LOG_LIMIT: u64 = 1024 * 1024;
 
+static MUTEX: AtomicIsize = AtomicIsize::new(0);
+
 pub struct Instance {
-    _mutex: HANDLE,
     event: HANDLE,
+}
+
+pub fn release_instance() {
+    let handle = MUTEX.swap(0, Ordering::SeqCst);
+    if handle != 0 {
+        let _ = unsafe { CloseHandle(HANDLE(handle as *mut c_void)) };
+    }
+}
+
+pub fn spawn(exe: &Path, args: &[&str]) -> io::Result<()> {
+    std::process::Command::new(exe).args(args).spawn().map(drop)
 }
 
 pub fn single_instance() -> Option<Instance> {
@@ -35,7 +49,8 @@ pub fn single_instance() -> Option<Instance> {
         return None;
     }
     let event = unsafe { CreateEventW(None, false, false, w!("Local\\audio-sink-show")) }.ok()?;
-    Some(Instance { _mutex: mutex, event })
+    MUTEX.store(mutex.0 as isize, Ordering::SeqCst);
+    Some(Instance { event })
 }
 
 impl Instance {

@@ -22,6 +22,8 @@ Windows 10 version 2004 or newer, a Bluetooth adapter that supports A2DP, and th
 1. Download `audio-sink.exe` from the latest release.
 2. Put it somewhere it can stay, such as `%LOCALAPPDATA%\audio-sink\`, and run it. The exe isn't signed, so Windows SmartScreen asks once: choose **More info**, then **Run anyway**.
 
+Once it's installed, **Update to v<x>** in Settings replaces the exe in place and restarts it. The download comes only from github.com and is checked against the release's sha256.
+
 It starts with Windows from then on. To stop that, turn off **Start with Windows** in Settings.
 
 ## Using it
