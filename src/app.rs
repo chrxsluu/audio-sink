@@ -527,7 +527,10 @@ impl Worker {
             let progress = |p| {
                 let _ = tx.send(Msg::UpdateProgress(p));
             };
-            let result = crate::win::update::download(&release, &format!("audio-sink/{}", VERSION), progress);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                crate::win::update::download(&release, &format!("audio-sink/{}", VERSION), progress)
+            }))
+            .unwrap_or_else(|_| Err("download thread panicked".into()));
             let _ = tx.send(Msg::UpdateDownloaded(result));
         });
     }
@@ -564,9 +567,13 @@ impl Worker {
         self.shutdown();
         system::release_instance();
         if let Err(e) = system::spawn(&exe, &["--updated"]) {
-            let _ = update::swap_back(&exe);
-            system::log(&format!("update: restart failed: {e}, rolled back"));
-            let _ = system::spawn(&exe, &[]);
+            match update::swap_back(&exe) {
+                Ok(()) => system::log(&format!("update: restart failed: {e}, rolled back")),
+                Err(e2) => system::log(&format!("update: restart failed: {e}, rollback failed: {e2}")),
+            }
+            if let Err(e3) = system::spawn(&exe, &[]) {
+                system::log(&format!("update: starting the old version failed: {e3}"));
+            }
         }
         std::process::exit(0);
     }

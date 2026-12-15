@@ -80,14 +80,14 @@ pub fn swap_in(exe: &Path) -> io::Result<()> {
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old)?;
     if let Err(e) = std::fs::rename(&new, exe) {
-        std::fs::rename(&old, exe)?;
+        let _ = std::fs::rename(&old, exe);
         return Err(e);
     }
     Ok(())
 }
 
 pub fn swap_back(exe: &Path) -> io::Result<()> {
-    std::fs::rename(exe, aside(exe, "new"))?;
+    let _ = std::fs::rename(exe, aside(exe, "new"));
     std::fs::rename(aside(exe, "old"), exe)
 }
 
@@ -266,6 +266,15 @@ mod tests {
         assert!(swap_in(&exe).is_err());
         assert_eq!(read(&exe), "old");
         assert!(!aside(&exe, "old").exists());
+    }
+
+    #[test]
+    fn a_rollback_restores_the_old_exe_even_if_the_new_one_is_gone() {
+        let dir = exe_dir("rollback-missing-exe");
+        let exe = dir.join("audio-sink.exe");
+        std::fs::write(aside(&exe, "old"), "old").unwrap();
+        swap_back(&exe).unwrap();
+        assert_eq!(read(&exe), "old");
     }
 
     #[test]
