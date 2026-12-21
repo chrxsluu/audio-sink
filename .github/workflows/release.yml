@@ -20,6 +20,7 @@ jobs:
         shell: bash
         run: |
           tag="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$tag must be v<x.y.z>, or installed apps won't be offered the update"; exit 1; }
           existing=$(git ls-remote --tags origin "refs/tags/$tag")
           test -z "$existing" || { echo "::error::$tag already exists. Raise version in Cargo.toml first"; exit 1; }
           echo "TAG=$tag" >> "$GITHUB_ENV"
