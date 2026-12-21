@@ -357,6 +357,7 @@ impl Worker {
             UiCommand::Connect(id) => Input::Connect { id },
             UiCommand::TurnOff(id) => Input::TurnOff { id },
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
+            UiCommand::ToggleMute => Input::ToggleMute,
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
             UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
                 Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
