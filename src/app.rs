@@ -242,7 +242,7 @@ impl Worker {
     }
 
     fn release_to_windows(&mut self, device: &str) {
-        let volume = self.engine.settings().devices.get(device).map_or(100, |d| d.volume);
+        let volume = self.engine.volume(device);
         self.volume_applied = self.audio.set_volume(device, volume);
         self.audio.set_mute(device, false);
     }
@@ -282,7 +282,7 @@ impl Worker {
             return;
         }
         if let Some((device, render)) = desired {
-            let volume = self.engine.settings().devices.get(&device).map_or(100, |d| d.volume);
+            let volume = self.engine.volume(&device);
             let Some(capture) = self.audio.capture_id(&device) else { return };
             if !retrying {
                 self.audio.set_mute(&device, true);
@@ -459,7 +459,7 @@ impl Worker {
             self.push_level(self.sample.peak);
         }
         if !relaying && !self.volume_applied && self.sample.session_found {
-            let volume = self.engine.settings().devices.get(&id).map_or(100, |d| d.volume);
+            let volume = self.engine.volume(&id);
             self.volume_applied = self.audio.set_volume(&id, volume);
         }
         let Some(recovery) = self.tracker.recovery_mut() else { return crate::recovery::SAMPLE_INTERVAL };

@@ -21,6 +21,7 @@ pub enum Input {
     Connect { id: String },
     TurnOff { id: String },
     SetVolume { id: String, volume: u8 },
+    ToggleMute,
     SetOutput { id: String, output: Option<OutputChoice> },
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
     Radio { on: bool },
@@ -76,6 +77,7 @@ pub struct Engine {
     last_save: Option<Instant>,
     save_pending: bool,
     resume_target: Option<String>,
+    muted: Option<String>,
     radio_on: bool,
     started: bool,
 }
@@ -96,6 +98,7 @@ impl Engine {
             last_save: None,
             save_pending: false,
             resume_target: None,
+            muted: None,
             radio_on: true,
             started: false,
         }
@@ -207,7 +210,15 @@ impl Engine {
                 }
                 self.listen_all(&mut fx);
             }
+            Input::ToggleMute => {
+                self.muted = if self.muted.is_some() { None } else { self.mute_target().map(str::to_string) };
+                if let Some(id) = self.playing.clone() {
+                    let volume = self.volume(&id);
+                    fx.push(Effect::ApplyVolume { id, volume });
+                }
+            }
             Input::SetVolume { id, volume } => {
+                self.muted.take_if(|m| *m == id);
                 self.settings.devices.entry(id.clone()).or_default().volume = volume;
                 if self.playing.as_deref() == Some(id.as_str()) {
                     fx.push(Effect::ApplyVolume { id, volume });
@@ -266,6 +277,10 @@ impl Engine {
                     self.last_save = Some(now);
                     fx.push(Effect::Save);
                 }
+                if let Some(id) = self.muted.take().filter(|m| self.playing.as_ref() == Some(m)) {
+                    let volume = self.volume(&id);
+                    fx.push(Effect::ApplyVolume { id, volume });
+                }
                 self.resume_target = self.playing.take();
                 self.switch_from = None;
                 self.retry = None;
@@ -295,7 +310,22 @@ impl Engine {
                 }
             }
         }
+        if self.muted.is_some() && self.muted.as_deref() != self.mute_target() {
+            self.muted = None;
+        }
         fx
+    }
+
+    pub fn volume(&self, id: &str) -> u8 {
+        if self.muted() == Some(id) { 0 } else { self.settings.devices.get(id).map_or(100, |d| d.volume) }
+    }
+
+    pub fn muted(&self) -> Option<&str> {
+        self.muted.as_deref()
+    }
+
+    pub fn mute_target(&self) -> Option<&str> {
+        self.playing.as_deref().or(self.retry.as_ref().map(|r| r.id.as_str()))
     }
 
     pub fn settings(&self) -> &Settings {
@@ -436,7 +466,8 @@ impl Engine {
             self.close(&other, fx);
         }
         let device = self.settings.devices.entry(id.clone()).or_default();
-        let (volume, output) = (device.volume, device.output.clone());
+        let output = device.output.clone();
+        let volume = self.volume(&id);
         fx.push(Effect::ApplyOutput { id: id.clone(), output });
         fx.push(Effect::ApplyVolume { id, volume });
         fx.push(Effect::Save);
@@ -867,6 +898,124 @@ mod tests {
         let fx = t.go(Input::SetVolume { id: id("phone"), volume: 20 });
         assert!(!fx.iter().any(|e| matches!(e, Effect::ApplyVolume { .. })), "{fx:?}");
         assert_eq!(t.e.settings().devices["phone"].volume, 20);
+    }
+
+    fn vol(d: &str, volume: u8) -> Effect {
+        Effect::ApplyVolume { id: id(d), volume }
+    }
+
+    fn muted_fire() -> T {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::SetVolume { id: id("fire"), volume: 70 });
+        t.go(Input::ToggleMute);
+        t
+    }
+
+    #[test]
+    fn muting_plays_at_zero_and_keeps_the_saved_volume() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::SetVolume { id: id("fire"), volume: 70 });
+        assert_eq!(t.go(Input::ToggleMute), vec![vol("fire", 0)]);
+        assert_eq!((t.e.muted(), t.e.volume("fire")), (Some("fire"), 0));
+        assert_eq!(t.e.settings().devices["fire"].volume, 70);
+        assert_eq!(t.go(Input::ToggleMute), vec![vol("fire", 70)]);
+        assert_eq!((t.e.muted(), t.e.volume("fire")), (None, 70));
+    }
+
+    #[test]
+    fn with_nothing_playing_the_toggle_does_nothing() {
+        let mut t = T::new();
+        t.go(Input::Startup);
+        assert_eq!(t.go(Input::ToggleMute), vec![]);
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn moving_the_slider_unmutes() {
+        let mut t = muted_fire();
+        let fx = t.go(Input::SetVolume { id: id("fire"), volume: 40 });
+        assert!(fx.contains(&vol("fire", 40)), "{fx:?}");
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn a_mute_survives_a_drop() {
+        let mut t = muted_fire();
+        t.go(Input::Closed { id: id("fire") });
+        let fx = t.at(3, Input::Opened { id: id("fire") });
+        assert!(fx.contains(&vol("fire", 0)), "{fx:?}");
+    }
+
+    #[test]
+    fn a_source_can_be_muted_or_unmuted_while_reconnecting() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Closed { id: id("fire") });
+        assert_eq!(t.go(Input::ToggleMute), vec![]);
+        assert!(t.go(Input::Opened { id: id("fire") }).contains(&vol("fire", 0)));
+
+        let mut t = muted_fire();
+        t.go(Input::Closed { id: id("fire") });
+        assert_eq!(t.go(Input::ToggleMute), vec![]);
+        assert!(t.go(Input::Opened { id: id("fire") }).contains(&vol("fire", 70)));
+    }
+
+    #[test]
+    fn a_mute_ends_when_retrying_stops() {
+        let mut t = muted_fire();
+        t.at(0, Input::Closed { id: id("fire") });
+        for s in 1..=120 {
+            if t.at(s, Input::Tick).contains(&open("fire")) {
+                assert_eq!(t.e.muted(), Some("fire"), "{s}");
+                t.at(s, Input::OpenFailed { id: id("fire") });
+            }
+        }
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn with_reconnect_off_a_drop_ends_the_mute() {
+        let mut t = T::with(settings_with(|s| s.reconnect = false));
+        t.playing_fire();
+        t.go(Input::ToggleMute);
+        t.go(Input::Closed { id: id("fire") });
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn switching_source_ends_the_mute() {
+        let mut t = muted_fire();
+        t.go(Input::Switch { id: id("phone") });
+        let fx = t.go(Input::Opened { id: id("phone") });
+        assert!(fx.contains(&vol("phone", 100)), "{fx:?}");
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn a_failed_switch_keeps_the_mute() {
+        let mut t = muted_fire();
+        t.go(Input::Switch { id: id("phone") });
+        t.go(Input::OpenFailed { id: id("phone") });
+        assert_eq!(t.e.muted(), Some("fire"));
+    }
+
+    #[test]
+    fn turn_off_ends_the_mute() {
+        let mut t = muted_fire();
+        t.go(Input::TurnOff { id: id("fire") });
+        assert_eq!(t.e.muted(), None);
+    }
+
+    #[test]
+    fn quitting_while_muted_restores_the_volume_first() {
+        let mut t = muted_fire();
+        let fx = t.go(Input::Suspend);
+        let restored = fx.iter().position(|f| *f == vol("fire", 70)).expect("volume restored");
+        let closed = fx.iter().position(|f| *f == close("fire")).expect("closed");
+        assert!(restored < closed, "{fx:?}");
+        assert_eq!(t.e.muted(), None);
     }
 
     #[test]
