@@ -30,9 +30,17 @@ Once it's installed, **Update to v<x>** in Settings replaces the exe in place an
 
 Click the tray icon to open the popup:
 
-- The device that's playing is at the top, with its volume, **Restart audio** and **Turn off**.
+- The device that's playing is at the top, with its volume, **Mute**, **Restart audio** and **Turn off**.
 - **Turn off** disconnects the device and stops it from reconnecting on its own, even after a restart. Its row then says "turned off". Clicking **Connect** or **Switch** on that row turns it back on. While it's off, the device plays through its own speakers or whatever else it's connected to.
 - Other paired devices are listed underneath. **Switch** moves playback to one of them. Only one device plays at a time, and the device that's playing keeps the speaker until it stops.
+
+### Muting
+
+**Ctrl+Alt+M** mutes the device that's playing, from any app, and pressing it again brings the sound back at the same volume. **Mute** in the popup and in the tray menu does the same. The device stays connected, and the tray icon shows a cross beside the speaker while it's muted.
+
+Moving the volume slider also unmutes. If the link drops and comes back within about a minute, the device is still muted, as long as **Reconnect after a drop** is on. Switching to another device, **Turn off**, turning Bluetooth off on the PC, quitting audio-sink or putting the PC to sleep ends the mute.
+
+If another app already uses Ctrl+Alt+M, Settings says so. In Word and Google Docs those keys add a comment, and audio-sink takes them over while it's running. On keyboard layouts with an AltGr key, such as German, Windows treats AltGr+M as the same keys, so it mutes instead of typing a character.
 
 ### Choosing where a device plays
 
@@ -45,7 +53,7 @@ If the chosen device is unplugged, the sound moves to Windows default until it's
 
 The band under the title is a loudness graph of the last few seconds, with the newest sound on the right. Taller means louder, and a flat dotted line means silence.
 
-Right-click the tray icon for **Open**, **Settings** and **Quit**.
+Right-click the tray icon for **Open**, **Settings**, **Mute** and **Quit**.
 
 ## Settings
 

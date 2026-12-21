@@ -1,4 +1,6 @@
 const WAVE_CENTER: (f32, f32) = (38.0, 32.0);
+const CROSS_CENTER: (f32, f32) = (16.0, 32.0);
+const CROSS_REACH: f32 = 10.5;
 const WAVES: [(f32, u8); 3] = [(13.0, 4), (21.0, 2), (29.0, 1)];
 
 fn speaker(x: f32, y: f32) -> bool {
@@ -37,6 +39,17 @@ pub fn ink(size: usize, waves: bool) -> Vec<bool> {
             waves_shown.iter().any(|(radius, level)| (r - radius).abs() <= half_stroke && lit(*level, px, folded))
         })
         .collect()
+}
+
+pub fn muted(size: usize) -> Vec<bool> {
+    let unit = 64.0 / size as f32;
+    let mut mark = ink(size, false);
+    for (i, px) in mark.iter_mut().enumerate() {
+        let dx = (((i % size) as f32 + 0.5) * unit - CROSS_CENTER.0).abs();
+        let dy = (((i / size) as f32 + 0.5) * unit - CROSS_CENTER.1).abs();
+        *px |= dx.max(dy) < CROSS_REACH && (dx - dy).abs() < 0.5 * unit;
+    }
+    mark
 }
 
 pub fn app_rgba(size: usize) -> Vec<u8> {
@@ -162,6 +175,21 @@ mod tests {
         let mask = ink(64, false);
         assert!(count(&mask, 64, |x, _| x < 30.0) == 0);
         assert!(count(&mask, 64, |x, _| x >= 30.0) > 200);
+    }
+
+    #[test]
+    fn muted_keeps_the_speaker_and_crosses_out_the_waves() {
+        for size in [16, 20, 24, 32] {
+            let (mask, idle) = (muted(size), ink(size, false));
+            let lit = |x: usize, y: usize| mask[y * size + x];
+            assert!((0..size * size).all(|i| mask[i] || !idle[i]), "speaker whole at {size}");
+            let cross: Vec<(usize, usize)> = (0..size * size).filter(|i| mask[*i] && !idle[*i]).map(|i| (i % size, i / size)).collect();
+            let (left, right) = (cross.iter().map(|p| p.0).min().unwrap(), cross.iter().map(|p| p.0).max().unwrap());
+            let (top, bottom) = (cross.iter().map(|p| p.1).min().unwrap(), cross.iter().map(|p| p.1).max().unwrap());
+            assert!(lit(left, top) && lit(right, top) && lit(left, bottom) && lit(right, bottom), "four arms at {size}");
+            assert!(right - left >= 5 && !lit((left + right) / 2, top), "open at {size}");
+            assert!((0..size).all(|y| !lit(right + 1, y)), "clear of the speaker at {size}");
+        }
     }
 
     #[test]

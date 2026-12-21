@@ -29,6 +29,7 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
         id: "fire".into(),
         name: "Living Room TV".into(),
         volume: 70,
+        muted: st.text == "muted",
         output: audio_sink::view::output_view(
             None,
             &[
@@ -54,16 +55,19 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
         ("Playing", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
         ("Output open", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
         ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false, UpdateState::Idle),
+        ("Muted", current(status("muted", Tone::Normal, false), 0.6, false), false, UpdateState::Idle),
         ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false, UpdateState::Idle),
         ("Exhausted", current(status("still silent after 3 restarts", Tone::Problem, false), 0.0, false), false, UpdateState::Idle),
         ("Switching", current(status("switching to Phone", Tone::Progress, false), 0.4, false), false, UpdateState::Idle),
         ("Connected, idle", current(status("connected, idle", Tone::Normal, false), 0.0, false), false, UpdateState::Idle),
         ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
         ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
+        ("Reconnecting, muted", Screen::Nothing { status: Some(status("reconnecting (try 2), muted", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
         ("Device off", Screen::Nothing { status: Some(status("Living Room TV is turned off.", Tone::Normal, false)), rows: idle_rows }, false, UpdateState::Idle),
         ("Bluetooth off", Screen::NoBluetooth, false, UpdateState::Idle),
         ("No devices", Screen::NoDevices, false, UpdateState::Idle),
         ("Settings", Screen::NoDevices, true, UpdateState::Idle),
+        ("Hotkey taken", Screen::NoDevices, true, UpdateState::Idle),
         ("Credits open", Screen::NoDevices, true, UpdateState::Idle),
         ("Update available", Screen::NoDevices, true, UpdateState::Available(update_release())),
         ("Updating", Screen::NoDevices, true, UpdateState::Installing(update_release(), 100)),
@@ -91,7 +95,7 @@ impl eframe::App for Preview {
             ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
             let all = states();
             let mut popups = self.popups.iter_mut();
-            for chunk in all.chunks(6) {
+            for chunk in all.chunks(7) {
                 ui.horizontal_top(|ui| {
                     for (name, screen, _, update) in chunk {
                         let popup = popups.next().unwrap();
@@ -99,7 +103,7 @@ impl eframe::App for Preview {
                             ui.set_width(theme::WIDTH);
                             ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
                             ui.add_space(4.0);
-                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), update, env!("CARGO_PKG_VERSION"));
+                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), update, env!("CARGO_PKG_VERSION"), *name != "Hotkey taken");
                         });
                     }
                 });

@@ -6,6 +6,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 
 ## [Unreleased]
 
+- feat: **Mute** with **Ctrl+Alt+M** from any app, from the tray menu, or with a button beside the volume. The device stays connected and keeps its volume, a short dropout doesn't unmute it, and the tray icon shows a cross while it's muted. If another app already uses the keys, Settings says so.
 - chore: releases start from a **Run workflow** button on GitHub, which creates the version tag itself. Pushing a tag no longer releases.
 - deps: egui and eframe 0.38.0 → 0.38.1.
 

@@ -4,7 +4,7 @@ use crate::settings::{self, Settings};
 use crate::tray::TrayHandle;
 use crate::speaker_class::{ClassValues, SPEAKER, is_speaker};
 use crate::ui::{SpeakerState, UiCommand};
-use crate::view::{self, AudioState, OutputDevice, Screen, TrayState};
+use crate::view::{self, AudioState, OutputDevice, Screen, Tray, TrayState};
 use crate::win::audio::Audio;
 use crate::win::bluetooth::Bluetooth;
 use crate::win::relay::Relay;
@@ -36,13 +36,14 @@ pub struct Snapshot {
     pub screen: Screen,
     pub settings: Settings,
     pub speaker: SpeakerState,
-    pub tray: (TrayState, String),
+    pub tray: Tray,
+    pub hotkey_ok: bool,
     pub update: UpdateState,
 }
 
 impl Snapshot {
     pub fn new(settings: Settings) -> Snapshot {
-        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: (TrayState::Idle, "audio-sink".into()), update: UpdateState::Idle }
+        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: Tray { state: TrayState::Idle, tip: "audio-sink".into(), mute: None }, hotkey_ok: true, update: UpdateState::Idle }
     }
 }
 
@@ -129,8 +130,9 @@ pub fn spawn_engine(
         loop {
             let metering = w.visible && w.engine.playing().is_some();
             let awaiting = w.awaiting_relay();
+            let holding = w.engine.muted().is_some_and(|id| w.engine.playing() == Some(id));
             let mut due = if metering { next_sample.min(next_meter) } else { next_sample };
-            if awaiting {
+            if awaiting || holding {
                 due = due.min(next_bind);
             }
             let wait = due.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
@@ -162,8 +164,13 @@ pub fn spawn_engine(
                     w.meter();
                     next_meter = now + METER_INTERVAL;
                 }
-                if awaiting && now >= next_bind {
-                    w.bind_relay();
+                if (awaiting || holding) && now >= next_bind {
+                    if awaiting {
+                        w.bind_relay();
+                    }
+                    if holding {
+                        w.hold_mute();
+                    }
                     next_bind = now + BIND_INTERVAL;
                 }
             }
@@ -233,6 +240,15 @@ impl Worker {
         self.reconcile();
     }
 
+    fn hold_mute(&mut self) {
+        let Some(id) = self.engine.muted().map(str::to_string) else { return };
+        if self.relaying(&id) {
+            self.audio.set_mute(&id, true);
+        } else {
+            self.audio.set_volume(&id, 0);
+        }
+    }
+
     fn gave_up_on(&self, pair: &(String, String)) -> bool {
         self.relay_failed.as_ref().is_some_and(|(p, _)| p == pair)
     }
@@ -242,7 +258,7 @@ impl Worker {
     }
 
     fn release_to_windows(&mut self, device: &str) {
-        let volume = self.engine.settings().devices.get(device).map_or(100, |d| d.volume);
+        let volume = self.engine.volume(device);
         self.volume_applied = self.audio.set_volume(device, volume);
         self.audio.set_mute(device, false);
     }
@@ -282,7 +298,7 @@ impl Worker {
             return;
         }
         if let Some((device, render)) = desired {
-            let volume = self.engine.settings().devices.get(&device).map_or(100, |d| d.volume);
+            let volume = self.engine.volume(&device);
             let Some(capture) = self.audio.capture_id(&device) else { return };
             if !retrying {
                 self.audio.set_mute(&device, true);
@@ -357,6 +373,7 @@ impl Worker {
             UiCommand::Connect(id) => Input::Connect { id },
             UiCommand::TurnOff(id) => Input::TurnOff { id },
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
+            UiCommand::ToggleMute => Input::ToggleMute,
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
             UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
                 Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
@@ -459,7 +476,7 @@ impl Worker {
             self.push_level(self.sample.peak);
         }
         if !relaying && !self.volume_applied && self.sample.session_found {
-            let volume = self.engine.settings().devices.get(&id).map_or(100, |d| d.volume);
+            let volume = self.engine.volume(&id);
             self.volume_applied = self.audio.set_volume(&id, volume);
         }
         let Some(recovery) = self.tracker.recovery_mut() else { return crate::recovery::SAMPLE_INTERVAL };
@@ -467,6 +484,7 @@ impl Worker {
         match decision.action {
             Action::Mute if relaying => {
                 self.relay = None;
+                self.volume_applied = false;
             }
             Action::Mute => {
                 self.audio.set_mute(&id, true);
@@ -638,9 +656,10 @@ impl Worker {
             settings: self.engine.settings().clone(),
             speaker: self.speaker,
             tray: view::tray(&self.engine, &audio),
+            hotkey_ok: self.tray.hotkey_ok(),
             update: self.update.clone(),
         };
-        self.tray.set(snapshot.tray.0, &snapshot.tray.1);
+        self.tray.set(&snapshot.tray);
         *self.snapshot.lock().unwrap() = snapshot;
         if self.visible {
             self.repaint.request_repaint();

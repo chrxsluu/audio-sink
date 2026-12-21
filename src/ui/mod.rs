@@ -26,6 +26,7 @@ pub enum UiCommand {
     Connect(String),
     TurnOff(String),
     SetVolume(String, u8),
+    ToggleMute,
     SetOutput(String, Option<crate::settings::OutputChoice>),
     RestartAudio,
     SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
@@ -87,7 +88,7 @@ impl Popup {
         self.clear_focus = true;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str) -> Vec<UiCommand> {
+    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, hotkey_ok: bool) -> Vec<UiCommand> {
         let mut cmds = Vec::new();
         if std::mem::take(&mut self.clear_focus)
             && let Some(id) = ui.memory(|m| m.focused())
@@ -108,7 +109,7 @@ impl Popup {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             match self.page {
                 Page::Main => self.main(ui, screen, &mut cmds),
-                Page::Settings => self.settings(ui, settings, speaker, update, version, &mut cmds),
+                Page::Settings => self.settings(ui, settings, speaker, update, version, hotkey_ok, &mut cmds),
             }
         });
         dotted_rect(ui.painter(), frame.response.rect.shrink(0.5), INK);
@@ -141,14 +142,14 @@ impl Popup {
                     .response;
                 response.widget_info(|| WidgetInfo::labeled(Role::Heading, true, "Bluetooth is off"));
                 ui.add_space(16.0);
-                if button(ui, "Open Bluetooth settings", false, ui.available_width()).clicked() {
+                if button(ui, "Open Bluetooth settings", false, vec2(ui.available_width(), 36.0)).clicked() {
                     cmds.push(UiCommand::OpenBluetoothSettings);
                 }
             }
             Screen::NoDevices => {
                 truncated(ui, "No paired sources", theme::strong(20.0), MUTE, Role::Heading);
                 ui.add_space(16.0);
-                if button(ui, "Pair a device", false, ui.available_width()).clicked() {
+                if button(ui, "Pair a device", false, vec2(ui.available_width(), 36.0)).clicked() {
                     cmds.push(UiCommand::OpenBluetoothSettings);
                 }
                 ui.add_space(12.0);
@@ -165,13 +166,17 @@ impl Popup {
                 ui.add_space(18.0);
                 device_rows(ui, "Sources", rows, cmds);
             }
-            Screen::Current { id, name, volume, output, status, restart_busy, rows, .. } => {
+            Screen::Current { id, name, volume, muted, output, status, restart_busy, rows, .. } => {
                 truncated(ui, name, theme::strong(20.0), INK, Role::Heading);
                 ui.add_space(2.0);
                 status_line(ui, status);
                 ui.add_space(16.0);
-                if let Some(v) = volume_slider(ui, *volume, name) {
+                let (moved, toggled) = volume_row(ui, *volume, *muted, name);
+                if let Some(v) = moved {
                     cmds.push(UiCommand::SetVolume(id.clone(), v));
+                }
+                if toggled {
+                    cmds.push(UiCommand::ToggleMute);
                 }
                 ui.add_space(12.0);
                 if let Some(choice) = self.output_picker(ui, name, output) {
@@ -181,10 +186,10 @@ impl Popup {
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - 8.0) / 2.0;
                     let label = if *restart_busy { "Restarting…" } else { "Restart audio" };
-                    if button(ui, label, *restart_busy, w).clicked() && !restart_busy {
+                    if button(ui, label, *restart_busy, vec2(w, 36.0)).clicked() && !restart_busy {
                         cmds.push(UiCommand::RestartAudio);
                     }
-                    if button(ui, "Turn off", false, w).clicked() {
+                    if button(ui, "Turn off", false, vec2(w, 36.0)).clicked() {
                         cmds.push(UiCommand::TurnOff(id.clone()));
                     }
                 });
@@ -306,7 +311,7 @@ impl Popup {
         picked
     }
 
-    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, cmds: &mut Vec<UiCommand>) {
+    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, hotkey_ok: bool, cmds: &mut Vec<UiCommand>) {
         ui.horizontal(|ui| {
             if icon_button(ui, "Back", glyphs::back).clicked() {
                 self.go(Page::Main);
@@ -350,6 +355,13 @@ impl Popup {
         if checkbox(ui, &mut on, "Show this PC as a speaker", hint) && !speaker.pending {
             cmds.push(UiCommand::SetSpeakerClass(on));
         }
+        ui.add_space(12.0);
+        let hotkey = if hotkey_ok {
+            "Ctrl+Alt+M mutes and unmutes the playing source."
+        } else {
+            "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."
+        };
+        ui.label(egui::RichText::new(hotkey).font(theme::small()).color(MUTE));
         ui.add_space(14.0);
         for (label, cmd) in [
             ("Pair a new device", UiCommand::OpenBluetoothSettings),
@@ -439,8 +451,8 @@ fn focus_ring(ui: &Ui, response: &Response) {
     }
 }
 
-fn button(ui: &mut Ui, label: &str, filled: bool, width: f32) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+fn button(ui: &mut Ui, label: &str, filled: bool, size: egui::Vec2) -> Response {
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, !filled, label));
     let painter = ui.painter();
     if filled {
@@ -538,11 +550,13 @@ fn truncated(ui: &mut Ui, text: &str, font: FontId, color: Color32, role: Role) 
     response.widget_info(|| WidgetInfo::labeled(role, true, text));
 }
 
-fn volume_slider(ui: &mut Ui, value: u8, name: &str) -> Option<u8> {
+fn volume_row(ui: &mut Ui, value: u8, muted: bool, name: &str) -> (Option<u8>, bool) {
     let mut out = None;
+    let mut toggled = false;
+    let ink = if muted { MUTE } else { INK };
     ui.horizontal(|ui| {
-        let width = ui.available_width() - 40.0;
-        let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click_and_drag());
+        let width = ui.available_width() - 120.0;
+        let (rect, response) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
         let mut v = value as i32;
         if let Some(p) = response.interact_pointer_pos()
             && (response.dragged() || response.clicked())
@@ -573,15 +587,16 @@ fn volume_slider(ui: &mut Ui, value: u8, name: &str) -> Option<u8> {
         response.widget_info(|| WidgetInfo::slider(true, v as f64, format!("{name} volume")));
         let painter = ui.painter();
         let y = rect.center().y;
-        painter.extend(Shape::dotted_line(&[pos2(rect.left(), y + 0.5), pos2(rect.right(), y + 0.5)], INK, 2.0, 0.5));
+        painter.extend(Shape::dotted_line(&[pos2(rect.left(), y + 0.5), pos2(rect.right(), y + 0.5)], ink, 2.0, 0.5));
         let x = rect.left() + rect.width() * v as f32 / 100.0;
-        painter.rect_filled(Rect::from_min_max(pos2(rect.left(), y - 1.0), pos2(x, y + 2.0)), 0.0, INK);
-        painter.rect_filled(Rect::from_center_size(pos2(x, y), vec2(10.0, 16.0)), 0.0, INK);
+        painter.rect_filled(Rect::from_min_max(pos2(rect.left(), y - 1.0), pos2(x, y + 2.0)), 0.0, ink);
+        painter.rect_filled(Rect::from_center_size(pos2(x, y), vec2(10.0, 16.0)), 0.0, ink);
         focus_ring(ui, &response);
-        let (num, _) = ui.allocate_exact_size(vec2(32.0, 22.0), Sense::hover());
-        ui.painter().text(num.right_center(), Align2::RIGHT_CENTER, v.to_string(), theme::strong(14.0), INK);
+        let (num, _) = ui.allocate_exact_size(vec2(32.0, 28.0), Sense::hover());
+        ui.painter().text(num.right_center(), Align2::RIGHT_CENTER, v.to_string(), theme::strong(14.0), ink);
+        toggled = button(ui, if muted { "Unmute" } else { "Mute" }, false, vec2(72.0, 28.0)).clicked();
     });
-    out
+    (out, toggled)
 }
 
 fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>) {
@@ -672,9 +687,13 @@ mod tests {
     }
 
     fn frame(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, update: &UpdateState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
+        frame_with(ctx, popup, screen, speaker, update, true, events)
+    }
+
+    fn frame_with(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, update: &UpdateState, hotkey_ok: bool, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
         let mut cmds = vec![];
         let mut out = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
-            cmds = popup.show(ui, screen, &Settings::default(), speaker, update, "1.0.0");
+            cmds = popup.show(ui, screen, &Settings::default(), speaker, update, "1.0.0", hotkey_ok);
         });
         out.textures_delta.clear();
         (cmds, out.platform_output.accesskit_update.expect("accesskit is on"))
@@ -783,6 +802,46 @@ mod tests {
         let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
         let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, click(&tree, "Show this PC as a speaker"));
         assert!(cmds.contains(&UiCommand::SetSpeakerClass(true)), "{cmds:?}");
+    }
+
+    fn playing(muted: bool) -> Screen {
+        Screen::Current {
+            id: "tv".into(),
+            name: "TV".into(),
+            volume: 70,
+            muted,
+            output: output_view(None, &[], "Speakers"),
+            status: Status { text: String::new(), tone: Tone::Normal, chip: true, a11y: "Playing".into() },
+            history: vec![],
+            restart_busy: false,
+            rows: vec![],
+        }
+    }
+
+    #[test]
+    fn the_button_mutes_and_unmutes() {
+        for (muted, label) in [(false, "Mute"), (true, "Unmute")] {
+            let ctx = setup();
+            let mut popup = Popup::default();
+            let off = SpeakerState::default();
+            let (_, tree) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, vec![]);
+            let (cmds, _) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, click(&tree, label));
+            assert_eq!(cmds, vec![UiCommand::ToggleMute], "{label}");
+        }
+    }
+
+    #[test]
+    fn settings_say_when_the_hotkey_is_taken() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        for (ok, line) in [
+            (true, "Ctrl+Alt+M mutes and unmutes the playing source."),
+            (false, "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."),
+        ] {
+            let (_, tree) = frame_with(&ctx, &mut popup, &Screen::NoDevices, SpeakerState::default(), &UpdateState::Idle, ok, vec![]);
+            assert!(tree.nodes.iter().any(|(_, n)| n.value() == Some(line)), "{line}");
+        }
     }
 
     #[test]
