@@ -7,11 +7,11 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4,
     NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey};
+use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     GetMessageW, GetSystemMetrics, HICON, MENU_ITEM_FLAGS, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
-    SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    SM_CXSMICON, SendMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
     WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_HOTKEY, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
@@ -27,6 +27,8 @@ pub enum TrayEvent {
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_REFRESH: u32 = WM_APP + 2;
+const WM_FREE_HOTKEY: u32 = WM_APP + 3;
+const HOTKEY_ID: i32 = 1;
 const NIN_SELECT: u32 = 0x400;
 const NIN_KEYSELECT: u32 = 0x401;
 
@@ -79,6 +81,7 @@ impl TrayHandle {
     pub fn remove(&self) {
         let nid = base(hwnd(self.hwnd));
         let _ = unsafe { Shell_NotifyIconW(NIM_DELETE, &nid) };
+        unsafe { SendMessageW(hwnd(self.hwnd), WM_FREE_HOTKEY, None, None) };
     }
 }
 
@@ -180,6 +183,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             }
             LRESULT(0)
         }
+        WM_FREE_HOTKEY => {
+            let _ = unsafe { UnregisterHotKey(Some(h), HOTKEY_ID) };
+            LRESULT(0)
+        }
         WM_REFRESH => {
             let nid = data(h);
             let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
@@ -265,7 +272,7 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle
             .unwrap_or_default();
         add(h);
         let _ = TRAY_HWND.set(h.0 as isize);
-        let hotkey = RegisterHotKey(Some(h), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'M'));
+        let hotkey = RegisterHotKey(Some(h), HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'M'));
         let hotkey_ok = hotkey.is_ok();
         crate::win::system::log(&format!("hotkey Ctrl+Alt+M: {}", if hotkey_ok { "on" } else { "taken by another app" }));
         let _ = HOTKEY_OK.set(hotkey_ok);

@@ -130,8 +130,9 @@ pub fn spawn_engine(
         loop {
             let metering = w.visible && w.engine.playing().is_some();
             let awaiting = w.awaiting_relay();
+            let holding = w.engine.muted().is_some_and(|id| w.engine.playing() == Some(id));
             let mut due = if metering { next_sample.min(next_meter) } else { next_sample };
-            if awaiting {
+            if awaiting || holding {
                 due = due.min(next_bind);
             }
             let wait = due.saturating_duration_since(Instant::now()).min(crate::recovery::SAMPLE_INTERVAL);
@@ -163,8 +164,13 @@ pub fn spawn_engine(
                     w.meter();
                     next_meter = now + METER_INTERVAL;
                 }
-                if awaiting && now >= next_bind {
-                    w.bind_relay();
+                if (awaiting || holding) && now >= next_bind {
+                    if awaiting {
+                        w.bind_relay();
+                    }
+                    if holding {
+                        w.hold_mute();
+                    }
                     next_bind = now + BIND_INTERVAL;
                 }
             }
@@ -232,6 +238,15 @@ impl Worker {
             let _ = self.audio.sample(&id);
         }
         self.reconcile();
+    }
+
+    fn hold_mute(&mut self) {
+        let Some(id) = self.engine.muted().map(str::to_string) else { return };
+        if self.relaying(&id) {
+            self.audio.set_mute(&id, true);
+        } else {
+            self.audio.set_volume(&id, 0);
+        }
     }
 
     fn gave_up_on(&self, pair: &(String, String)) -> bool {
@@ -328,7 +343,7 @@ impl Worker {
             }
             Effect::ApplyVolume { id, volume } => {
                 if self.relaying(id) {
-                    if let Some((_, r)) = &self.relay {
+                    if let Some((_, r)) = self.relay.as_ref().filter(|_| self.engine.playing() == Some(id.as_str())) {
                         r.set_volume(*volume);
                     }
                     return;
@@ -469,6 +484,7 @@ impl Worker {
         match decision.action {
             Action::Mute if relaying => {
                 self.relay = None;
+                self.volume_applied = false;
             }
             Action::Mute => {
                 self.audio.set_mute(&id, true);
