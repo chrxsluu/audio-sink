@@ -4,6 +4,11 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- chore: releases start from a **Run workflow** button on GitHub, which creates the version tag itself. Pushing a tag no longer releases.
+- deps: egui and eframe 0.38.0 → 0.38.1.
+
 ## [1.5.0] - 2026-12-14
 
 - feat: **Update in place**: when a newer release is out, the Settings footer shows **Update to v<x.y.z>** in place of the link to the release page. One click downloads the new `audio-sink.exe` from GitHub, checks it against the release's sha256, swaps it in at the same path and restarts on it, a cut of about a second. If the download or the check fails, the footer says `Update failed, retry` and the running version keeps playing.
