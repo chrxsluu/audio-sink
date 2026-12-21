@@ -263,7 +263,8 @@ fn tray_state(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
         return (state, format!("audio-sink: {tip}"));
     };
     let status = current_status(engine, audio);
-    let tip = format!("audio-sink: {}, {}", name_of(engine, id), lower_first(&status.a11y));
+    let muted = if engine.muted().is_some() && status.a11y != "Muted" { ", muted" } else { "" };
+    let tip = format!("audio-sink: {}, {}{muted}", name_of(engine, id), lower_first(&status.a11y));
     let state = match status.tone {
         Tone::Problem => TrayState::Problem,
         Tone::Progress => TrayState::Progress,
@@ -536,7 +537,8 @@ mod tests {
         assert_eq!(tray(&second_retry(muted()), &AudioState::default()).mute, Some(true));
         assert_eq!(tray(&engine(), &AudioState::default()).mute, None);
         let exhausted = AudioState { exhausted: true, is_streaming: Some(true), ..AudioState::default() };
-        assert_eq!(tray(&muted(), &exhausted).state, TrayState::Problem);
+        let t = tray(&muted(), &exhausted);
+        assert_eq!((t.state, t.tip.as_str()), (TrayState::Problem, "audio-sink: Fire TV Stick 4K, still silent after 3 restarts, muted"));
     }
 
     #[test]

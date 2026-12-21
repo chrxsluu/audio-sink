@@ -38,9 +38,9 @@ Click the tray icon to open the popup:
 
 **Ctrl+Alt+M** mutes the device that's playing, from any app, and pressing it again brings the sound back at the same volume. **Mute** in the popup and in the tray menu does the same. The device stays connected, and the tray icon shows a cross beside the speaker while it's muted.
 
-Moving the volume slider also unmutes. If the link drops and comes back within about a minute, the device is still muted. Switching to another device, **Turn off**, quitting audio-sink or putting the PC to sleep ends the mute.
+Moving the volume slider also unmutes. If the link drops and comes back within about a minute, the device is still muted, as long as **Reconnect after a drop** is on. Switching to another device, **Turn off**, turning Bluetooth off on the PC, quitting audio-sink or putting the PC to sleep ends the mute.
 
-If another app already uses Ctrl+Alt+M, Settings says so. In Word and Google Docs those keys add a comment, and audio-sink takes them over while it's running.
+If another app already uses Ctrl+Alt+M, Settings says so. In Word and Google Docs those keys add a comment, and audio-sink takes them over while it's running. On keyboard layouts with an AltGr key, such as German, Windows treats AltGr+M as the same keys, so it mutes instead of typing a character.
 
 ### Choosing where a device plays
 

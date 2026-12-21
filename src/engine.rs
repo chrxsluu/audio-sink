@@ -277,10 +277,6 @@ impl Engine {
                     self.last_save = Some(now);
                     fx.push(Effect::Save);
                 }
-                if let Some(id) = self.muted.take().filter(|m| self.playing.as_ref() == Some(m)) {
-                    let volume = self.volume(&id);
-                    fx.push(Effect::ApplyVolume { id, volume });
-                }
                 self.resume_target = self.playing.take();
                 self.switch_from = None;
                 self.retry = None;
@@ -291,6 +287,7 @@ impl Engine {
                 }
             }
             Input::Resume => {
+                self.muted = None;
                 self.listen_all(&mut fx);
                 if let Some(id) = self.resume_target.take() {
                     self.activity = Activity::Resuming;
@@ -325,7 +322,7 @@ impl Engine {
     }
 
     pub fn mute_target(&self) -> Option<&str> {
-        self.playing.as_deref().or(self.retry.as_ref().map(|r| r.id.as_str()))
+        self.playing.as_deref().or(self.retry.as_ref().map(|r| r.id.as_str())).or(self.resume_target.as_deref())
     }
 
     pub fn settings(&self) -> &Settings {
@@ -1009,13 +1006,20 @@ mod tests {
     }
 
     #[test]
-    fn quitting_while_muted_restores_the_volume_first() {
+    fn quitting_while_muted_never_turns_the_sound_up() {
         let mut t = muted_fire();
         let fx = t.go(Input::Suspend);
-        let restored = fx.iter().position(|f| *f == vol("fire", 70)).expect("volume restored");
-        let closed = fx.iter().position(|f| *f == close("fire")).expect("closed");
-        assert!(restored < closed, "{fx:?}");
+        assert!(!fx.iter().any(|f| matches!(f, Effect::ApplyVolume { .. })), "{fx:?}");
+        assert_eq!((t.e.volume("fire"), t.e.settings().devices["fire"].volume), (0, 70));
+    }
+
+    #[test]
+    fn waking_from_sleep_ends_the_mute() {
+        let mut t = muted_fire();
+        t.go(Input::Suspend);
+        t.go(Input::Resume);
         assert_eq!(t.e.muted(), None);
+        assert!(t.go(Input::Opened { id: id("fire") }).contains(&vol("fire", 70)));
     }
 
     #[test]

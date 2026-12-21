@@ -343,7 +343,7 @@ impl Worker {
             }
             Effect::ApplyVolume { id, volume } => {
                 if self.relaying(id) {
-                    if let Some((_, r)) = self.relay.as_ref().filter(|_| self.engine.playing() == Some(id.as_str())) {
+                    if let Some((_, r)) = &self.relay {
                         r.set_volume(*volume);
                     }
                     return;
