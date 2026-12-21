@@ -1,8 +1,9 @@
 name: release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency: release
 
 permissions:
   contents: write
@@ -11,20 +12,30 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
-      - name: Tag matches Cargo.toml version
+      - name: Runs from main
         shell: bash
-        run: test "v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" = "$GITHUB_REF_NAME"
+        run: test "$GITHUB_REF" = refs/heads/main || { echo "::error::Releases run from main, not $GITHUB_REF_NAME"; exit 1; }
+      - uses: actions/checkout@v7
+      - name: Version from Cargo.toml is not released yet
+        shell: bash
+        run: |
+          tag="v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$tag must be v<x.y.z>, or installed apps won't be offered the update"; exit 1; }
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          test -z "$existing" || { echo "::error::$tag already exists. Raise version in Cargo.toml first"; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
       - name: Release notes from CHANGELOG.md
         shell: bash
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="${TAG#v}"
           awk -v h="## [$v]" 'index($0, h) == 1 {on = 1; next} on && /^## \[/ {exit} on && !/^\[[^]]*\]: / {print}' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $v"; exit 1; }
           if grep -v '^[[:space:]]*$' notes.md | grep -vE '^- (feat|bugfix|perf|deps|docs|chore|security): '; then echo "CHANGELOG.md lines for $v must start with feat:, bugfix:, perf:, deps:, docs:, chore: or security:"; exit 1; fi
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --lib
       - run: cargo build --release
-      - run: gh release create "${{ github.ref_name }}" target/release/audio-sink.exe --title "${{ github.ref_name }}" --notes-file notes.md
+      - name: Tag this commit and publish the release
+        shell: bash
+        run: gh release create "$TAG" target/release/audio-sink.exe --target "$GITHUB_SHA" --title "$TAG" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}

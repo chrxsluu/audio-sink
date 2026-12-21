@@ -79,8 +79,8 @@ cargo xwin build --release --target x86_64-pc-windows-msvc
 ## Releasing
 
 1. Set `version` in `Cargo.toml`.
-2. Add a `## [x.y.z] - date` section to [CHANGELOG.md](CHANGELOG.md), one line per change, each starting with its type (`feat:`, `bugfix:`, `perf:`, `deps:`, `docs:`, `chore:` or `security:`).
-3. Push a `vx.y.z` tag. GitHub Actions builds the exe and publishes the release with that changelog section as its notes. It stops if the tag doesn't match `Cargo.toml`, the changelog has no section for the version, or a line in it has no type.
+2. In [CHANGELOG.md](CHANGELOG.md), rename `## [Unreleased]` to `## [x.y.z] - date`, or add that section if there isn't one. It has one line per change, each starting with its type (`feat:`, `bugfix:`, `perf:`, `deps:`, `docs:`, `chore:` or `security:`).
+3. Merge that to `main`, then on GitHub open **Actions**, pick **release** and click **Run workflow** on `main`. It builds the exe, tags that commit `vx.y.z` and publishes the release with the changelog section as its notes. It stops before building if the run isn't on `main`, the version isn't in `x.y.z` form, the tag already exists, the changelog has no section for the version, or a line in it has no type.
 
 Dependabot checks the Rust crates and the GitHub Actions once a week and opens a pull request for updates. Every pull request is built and tested on Windows; merge it only when that check passes. Note merged updates in the next release's changelog with a `deps:` line.
 
