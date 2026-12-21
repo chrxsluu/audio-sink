@@ -116,7 +116,7 @@ A 1-bit palette: black and white do the work, one grey recedes, and three signal
 
 ### Neutral
 - **Black Ground** (black-ground): the panel, every control's resting fill, the meter's unlit cells, and text on the chip and the busy button.
-- **Mute Grey** (mute-grey): normal-tone status ("turned off", "quiet", "connected, idle"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
+- **Mute Grey** (mute-grey): normal-tone status ("turned off", "quiet", "connected, idle", "muted"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
 - **Paper Chip** (paper-chip): the fill of the PLAYING chip only. Black text on it is 17.9:1.
 
 ### Named Rules
@@ -171,8 +171,9 @@ Dotted, square and quiet until touched.
 - **Shape:** square, 36px tall, dotted 1px Ink White border on Black Ground, label in Body centred.
 - **Hover / Focus:** border turns solid 1px; focus adds the 2px ring 3px outside. No transition.
 - **Busy:** fills with Ink White and the label turns black ("Restarting…"). It is disabled and has no border.
+- **Mute button:** 72×28px, at the right end of the volume row, with the same border behaviour. It reads "Mute" or "Unmute".
 - **Icon button:** 28px square with the same border behaviour. It holds a painter-drawn gear or back chevron, never a font glyph.
-- **App and tray mark ("the sink"):** a speaker on the right facing left, with sound waves arriving from the left. The nearest wave is solid and the next ones fade through 50% and 25% dither. It is drawn in code (`src/icon.rs`) and mirrors exactly top to bottom. The app icon puts it on a black tile with a dotted 1px edge (48px and up); at 32px and below it keeps two thin waves and drops the edge. The tray uses the mark without a tile, in white or black to suit the taskbar: the speaker alone when idle, waves while playing, plus the amber and red status badges.
+- **App and tray mark ("the sink"):** a speaker on the right facing left, with sound waves arriving from the left. The nearest wave is solid and the next ones fade through 50% and 25% dither. It is drawn in code (`src/icon.rs`) and mirrors exactly top to bottom. The app icon puts it on a black tile with a dotted 1px edge (48px and up); at 32px and below it keeps two thin waves and drops the edge. The tray uses the mark without a tile, in white or black to suit the taskbar: the speaker alone when idle, waves while playing, a cross in place of the waves while muted, plus the amber and red status badges.
 
 ### Text Link
 - **Style:** Body in Mute Grey with a solid 1px underline 1.5px below the text. It turns Ink White on hover or focus. Used for row actions ("Switch", "Connect") and settings actions.
@@ -181,13 +182,13 @@ Dotted, square and quiet until touched.
 - **Style:** PLAYING in Chip type, black on Paper Chip, 6px by 1px padding, square. It leads the status line and is never interactive.
 
 ### Inputs / Fields
-- **Volume slider:** a dotted 1px track. A solid 3px Ink White fill runs to the value, with a 10×16px square thumb, and the value is set in Title at the right in a 32px slot. Arrow keys step by 1, Page Up and Page Down by 10, Home and End jump to the ends.
+- **Volume slider:** a dotted 1px track. A solid 3px Ink White fill runs to the value, with a 10×16px square thumb, and the value is set in Title at the right in a 32px slot. Arrow keys step by 1, Page Up and Page Down by 10, Home and End jump to the ends. While muted, the track, fill, thumb and number turn Mute Grey and keep the saved value.
 - **Checkbox:** a whole-row hit target. A 16px square has a solid 1px border and an 8px Ink White square inside when on. The title is in Body with a Label hint beneath in Mute Grey, and each option ends on a dotted rule.
 
 ### Status Line (signature)
 Optional chip, then the tone mark, then the words in the tone's colour and weight. The marks are painted: the progress ring is eight 1.1px dots on a 4.5px radius; the problem cross is two 1.6px strokes. The copy is short and plain, mostly lowercase:
-- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", row "turned off", "{name} is turned off."
-- **Progress:** "switching to {name}", "SILENT restarting (n/3)", "reconnecting (try n)", "resuming"
+- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", "muted", row "turned off", "{name} is turned off."
+- **Progress:** "switching to {name}", "SILENT restarting (n/3)", "reconnecting (try n)" (followed by ", muted" when muted), "resuming"
 - **Problem:** "still silent after 3 restarts", the "Bluetooth is off" heading
 
 ### Device Row (signature)

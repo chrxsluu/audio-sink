@@ -88,7 +88,7 @@ impl Popup {
         self.clear_focus = true;
     }
 
-    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str) -> Vec<UiCommand> {
+    pub fn show(&mut self, ui: &mut Ui, screen: &Screen, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, hotkey_ok: bool) -> Vec<UiCommand> {
         let mut cmds = Vec::new();
         if std::mem::take(&mut self.clear_focus)
             && let Some(id) = ui.memory(|m| m.focused())
@@ -109,7 +109,7 @@ impl Popup {
             ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
             match self.page {
                 Page::Main => self.main(ui, screen, &mut cmds),
-                Page::Settings => self.settings(ui, settings, speaker, update, version, &mut cmds),
+                Page::Settings => self.settings(ui, settings, speaker, update, version, hotkey_ok, &mut cmds),
             }
         });
         dotted_rect(ui.painter(), frame.response.rect.shrink(0.5), INK);
@@ -311,7 +311,7 @@ impl Popup {
         picked
     }
 
-    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, cmds: &mut Vec<UiCommand>) {
+    fn settings(&mut self, ui: &mut Ui, settings: &Settings, speaker: SpeakerState, update: &UpdateState, version: &str, hotkey_ok: bool, cmds: &mut Vec<UiCommand>) {
         ui.horizontal(|ui| {
             if icon_button(ui, "Back", glyphs::back).clicked() {
                 self.go(Page::Main);
@@ -355,6 +355,13 @@ impl Popup {
         if checkbox(ui, &mut on, "Show this PC as a speaker", hint) && !speaker.pending {
             cmds.push(UiCommand::SetSpeakerClass(on));
         }
+        ui.add_space(12.0);
+        let hotkey = if hotkey_ok {
+            "Ctrl+Alt+M mutes and unmutes the playing source."
+        } else {
+            "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."
+        };
+        ui.label(egui::RichText::new(hotkey).font(theme::small()).color(MUTE));
         ui.add_space(14.0);
         for (label, cmd) in [
             ("Pair a new device", UiCommand::OpenBluetoothSettings),
@@ -680,9 +687,13 @@ mod tests {
     }
 
     fn frame(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, update: &UpdateState, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
+        frame_with(ctx, popup, screen, speaker, update, true, events)
+    }
+
+    fn frame_with(ctx: &egui::Context, popup: &mut Popup, screen: &Screen, speaker: SpeakerState, update: &UpdateState, hotkey_ok: bool, events: Vec<Event>) -> (Vec<UiCommand>, egui::accesskit::TreeUpdate) {
         let mut cmds = vec![];
         let mut out = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
-            cmds = popup.show(ui, screen, &Settings::default(), speaker, update, "1.0.0");
+            cmds = popup.show(ui, screen, &Settings::default(), speaker, update, "1.0.0", hotkey_ok);
         });
         out.textures_delta.clear();
         (cmds, out.platform_output.accesskit_update.expect("accesskit is on"))
@@ -816,6 +827,20 @@ mod tests {
             let (_, tree) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, vec![]);
             let (cmds, _) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, click(&tree, label));
             assert_eq!(cmds, vec![UiCommand::ToggleMute], "{label}");
+        }
+    }
+
+    #[test]
+    fn settings_say_when_the_hotkey_is_taken() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        popup.open_settings();
+        for (ok, line) in [
+            (true, "Ctrl+Alt+M mutes and unmutes the playing source."),
+            (false, "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."),
+        ] {
+            let (_, tree) = frame_with(&ctx, &mut popup, &Screen::NoDevices, SpeakerState::default(), &UpdateState::Idle, ok, vec![]);
+            assert!(tree.nodes.iter().any(|(_, n)| n.value() == Some(line)), "{line}");
         }
     }
 

@@ -67,6 +67,7 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
         ("Bluetooth off", Screen::NoBluetooth, false, UpdateState::Idle),
         ("No devices", Screen::NoDevices, false, UpdateState::Idle),
         ("Settings", Screen::NoDevices, true, UpdateState::Idle),
+        ("Hotkey taken", Screen::NoDevices, true, UpdateState::Idle),
         ("Credits open", Screen::NoDevices, true, UpdateState::Idle),
         ("Update available", Screen::NoDevices, true, UpdateState::Available(update_release())),
         ("Updating", Screen::NoDevices, true, UpdateState::Installing(update_release(), 100)),
@@ -102,7 +103,7 @@ impl eframe::App for Preview {
                             ui.set_width(theme::WIDTH);
                             ui.label(egui::RichText::new(*name).font(theme::small()).color(theme::MUTE));
                             ui.add_space(4.0);
-                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), update, env!("CARGO_PKG_VERSION"));
+                            popup.show(ui, screen, &settings, audio_sink::ui::SpeakerState::default(), update, env!("CARGO_PKG_VERSION"), *name != "Hotkey taken");
                         });
                     }
                 });

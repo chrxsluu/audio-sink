@@ -69,7 +69,7 @@ mod windows_main {
                 self.hide();
             }
             let snapshot = self.snapshot.lock().unwrap().clone();
-            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, &snapshot.update, VERSION));
+            let response = ui.scope(|ui| self.popup.show(ui, &snapshot.screen, &snapshot.settings, snapshot.speaker, &snapshot.update, VERSION, snapshot.hotkey_ok));
             let mut hide = false;
             for cmd in response.inner {
                 match cmd {
@@ -200,6 +200,9 @@ mod windows_main {
                         }
                         TrayEvent::Open(x, y) => show(Show::Main, Some((x, y))),
                         TrayEvent::Settings(x, y) => show(Show::Settings, Some((x, y))),
+                        TrayEvent::ToggleMute => {
+                            let _ = tray_tx.lock().unwrap().send(Msg::Ui(UiCommand::ToggleMute));
+                        }
                         TrayEvent::Quit => {
                             let _ = tray_tx.lock().unwrap().send(Msg::Ui(UiCommand::Quit));
                         }

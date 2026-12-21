@@ -1,4 +1,4 @@
-use crate::view::TrayState;
+use crate::view::{Tray, TrayState};
 use std::sync::{Arc, Mutex, OnceLock};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -7,11 +7,12 @@ use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION, NOTIFYICON_VERSION_4,
     NOTIFYICONDATAW, NOTIFYICONIDENTIFIER, Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetMessageW, GetSystemMetrics, HICON, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
+    GetMessageW, GetSystemMetrics, HICON, MENU_ITEM_FLAGS, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
     SM_CXSMICON, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WNDCLASSW, WS_OVERLAPPED,
+    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_HOTKEY, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -20,6 +21,7 @@ pub enum TrayEvent {
     Click(i32, i32),
     Open(i32, i32),
     Settings(i32, i32),
+    ToggleMute,
     Quit,
 }
 
@@ -31,8 +33,9 @@ const NIN_KEYSELECT: u32 = 0x401;
 type Handler = Box<dyn Fn(TrayEvent) + Send + Sync>;
 
 static HANDLER: OnceLock<Handler> = OnceLock::new();
-static SHARED: OnceLock<Arc<Mutex<(TrayState, String)>>> = OnceLock::new();
-static ICONS: OnceLock<[isize; 4]> = OnceLock::new();
+static SHARED: OnceLock<Arc<Mutex<Tray>>> = OnceLock::new();
+static HOTKEY_OK: OnceLock<bool> = OnceLock::new();
+static ICONS: OnceLock<[isize; 5]> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 static TRAY_HWND: OnceLock<isize> = OnceLock::new();
 
@@ -52,16 +55,21 @@ pub fn left_press_on_icon() -> bool {
 #[derive(Clone)]
 pub struct TrayHandle {
     hwnd: isize,
-    shared: Arc<Mutex<(TrayState, String)>>,
+    hotkey_ok: bool,
+    shared: Arc<Mutex<Tray>>,
 }
 
 impl TrayHandle {
-    pub fn set(&self, state: TrayState, tooltip: &str) {
+    pub fn hotkey_ok(&self) -> bool {
+        self.hotkey_ok
+    }
+
+    pub fn set(&self, tray: &Tray) {
         let mut s = self.shared.lock().unwrap();
-        if s.0 == state && s.1 == tooltip {
+        if *s == *tray {
             return;
         }
-        *s = (state, tooltip.to_string());
+        s.clone_from(tray);
         drop(s);
         let _ = unsafe {
             windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(hwnd(self.hwnd)), WM_REFRESH, WPARAM(0), LPARAM(0))
@@ -86,13 +94,14 @@ fn index(state: TrayState) -> usize {
     match state {
         TrayState::Idle => 0,
         TrayState::Playing => 1,
-        TrayState::Progress => 2,
-        TrayState::Problem => 3,
+        TrayState::Muted => 2,
+        TrayState::Progress => 3,
+        TrayState::Problem => 4,
     }
 }
 
 fn data(h: HWND) -> NOTIFYICONDATAW {
-    let (state, tip) = SHARED.get().unwrap().lock().unwrap().clone();
+    let Tray { state, tip, .. } = SHARED.get().unwrap().lock().unwrap().clone();
     let mut nid = base(h);
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = WM_TRAY;
@@ -112,11 +121,24 @@ fn add(h: HWND) {
     }
 }
 
+fn mute_item() -> (MENU_ITEM_FLAGS, PCWSTR) {
+    let mute = SHARED.get().unwrap().lock().unwrap().mute;
+    let label = match (mute == Some(true), HOTKEY_OK.get() == Some(&true)) {
+        (false, true) => w!("Mute\tCtrl+Alt+M"),
+        (false, false) => w!("Mute"),
+        (true, true) => w!("Unmute\tCtrl+Alt+M"),
+        (true, false) => w!("Unmute"),
+    };
+    (if mute.is_some() { MF_STRING } else { MF_STRING | MF_GRAYED }, label)
+}
+
 fn menu(h: HWND, x: i32, y: i32) -> Option<TrayEvent> {
     unsafe {
         let m = CreatePopupMenu().ok()?;
         let _ = AppendMenuW(m, MF_STRING, 1, w!("Open"));
         let _ = AppendMenuW(m, MF_STRING, 2, w!("Settings"));
+        let (flags, label) = mute_item();
+        let _ = AppendMenuW(m, flags, 4, label);
         let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(m, MF_STRING, 3, w!("Quit"));
         let _ = SetForegroundWindow(h);
@@ -126,6 +148,7 @@ fn menu(h: HWND, x: i32, y: i32) -> Option<TrayEvent> {
             1 => Some(TrayEvent::Open(x, y)),
             2 => Some(TrayEvent::Settings(x, y)),
             3 => Some(TrayEvent::Quit),
+            4 => Some(TrayEvent::ToggleMute),
             _ => None,
         }
     }
@@ -148,6 +171,12 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                     }
                 }
                 _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            if let Some(f) = HANDLER.get() {
+                f(TrayEvent::ToggleMute);
             }
             LRESULT(0)
         }
@@ -186,7 +215,7 @@ fn light_taskbar() -> bool {
 pub fn icon_rgba(state: TrayState, size: usize, ink: [u8; 3]) -> Vec<u8> {
     let mut px = vec![0u8; size * size * 4];
     let s = size as f32 / 16.0;
-    let mark = crate::icon::ink(size, state == TrayState::Playing);
+    let mark = if state == TrayState::Muted { crate::icon::muted(size) } else { crate::icon::ink(size, state == TrayState::Playing) };
     for py in 0..size {
         for pxi in 0..size {
             let (x, y) = ((pxi as f32 + 0.5) / s, (py as f32 + 0.5) / s);
@@ -215,14 +244,14 @@ pub fn icon_rgba(state: TrayState, size: usize, ink: [u8; 3]) -> Vec<u8> {
 // eframe stops running updates while its window is hidden, so the tray icon lives on its own Win32 thread.
 pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle {
     let _ = HANDLER.set(Box::new(on_event));
-    let shared = SHARED.get_or_init(|| Arc::new(Mutex::new((TrayState::Idle, "audio-sink".into())))).clone();
+    let shared = SHARED.get_or_init(|| Arc::new(Mutex::new(Tray { state: TrayState::Idle, tip: "audio-sink".into(), mute: None }))).clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let size = GetSystemMetrics(SM_CXSMICON).max(16) as usize;
         let ink = if light_taskbar() { [0, 0, 0] } else { [255, 255, 255] };
         let mask = vec![0u8; size * size];
-        let icons = [TrayState::Idle, TrayState::Playing, TrayState::Progress, TrayState::Problem].map(|st| {
+        let icons = [TrayState::Idle, TrayState::Playing, TrayState::Muted, TrayState::Progress, TrayState::Problem].map(|st| {
             let bgra = icon_rgba(st, size, ink);
             CreateIcon(Some(instance.into()), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
                 .map(|h| h.0 as isize)
@@ -236,12 +265,17 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle
             .unwrap_or_default();
         add(h);
         let _ = TRAY_HWND.set(h.0 as isize);
-        let _ = tx.send(h.0 as isize);
+        let hotkey = RegisterHotKey(Some(h), 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'M'));
+        let hotkey_ok = hotkey.is_ok();
+        crate::win::system::log(&format!("hotkey Ctrl+Alt+M: {}", if hotkey_ok { "on" } else { "taken by another app" }));
+        let _ = HOTKEY_OK.set(hotkey_ok);
+        let _ = tx.send((h.0 as isize, hotkey_ok));
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
     });
-    TrayHandle { hwnd: rx.recv().unwrap_or(0), shared }
+    let (hwnd, hotkey_ok) = rx.recv().unwrap_or((0, false));
+    TrayHandle { hwnd, hotkey_ok, shared }
 }

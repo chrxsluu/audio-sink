@@ -4,7 +4,7 @@ use crate::settings::{self, Settings};
 use crate::tray::TrayHandle;
 use crate::speaker_class::{ClassValues, SPEAKER, is_speaker};
 use crate::ui::{SpeakerState, UiCommand};
-use crate::view::{self, AudioState, OutputDevice, Screen, TrayState};
+use crate::view::{self, AudioState, OutputDevice, Screen, Tray, TrayState};
 use crate::win::audio::Audio;
 use crate::win::bluetooth::Bluetooth;
 use crate::win::relay::Relay;
@@ -36,13 +36,14 @@ pub struct Snapshot {
     pub screen: Screen,
     pub settings: Settings,
     pub speaker: SpeakerState,
-    pub tray: (TrayState, String),
+    pub tray: Tray,
+    pub hotkey_ok: bool,
     pub update: UpdateState,
 }
 
 impl Snapshot {
     pub fn new(settings: Settings) -> Snapshot {
-        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: (TrayState::Idle, "audio-sink".into()), update: UpdateState::Idle }
+        Snapshot { screen: Screen::NoDevices, settings, speaker: SpeakerState::default(), tray: Tray { state: TrayState::Idle, tip: "audio-sink".into(), mute: None }, hotkey_ok: true, update: UpdateState::Idle }
     }
 }
 
@@ -639,9 +640,10 @@ impl Worker {
             settings: self.engine.settings().clone(),
             speaker: self.speaker,
             tray: view::tray(&self.engine, &audio),
+            hotkey_ok: self.tray.hotkey_ok(),
             update: self.update.clone(),
         };
-        self.tray.set(snapshot.tray.0, &snapshot.tray.1);
+        self.tray.set(&snapshot.tray);
         *self.snapshot.lock().unwrap() = snapshot;
         if self.visible {
             self.repaint.request_repaint();

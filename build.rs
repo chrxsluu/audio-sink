@@ -1,4 +1,5 @@
 #[path = "src/icon.rs"]
+#[allow(dead_code)]
 mod icon;
 #[path = "src/version_info.rs"]
 mod version_info;
