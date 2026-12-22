@@ -10,9 +10,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
-    GetMessageW, GetSystemMetrics, HICON, MENU_ITEM_FLAGS, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, RegisterClassW, RegisterWindowMessageW,
+    GetMessageW, GetSystemMetrics, HICON, MENU_ITEM_FLAGS, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
     SM_CXSMICON, SendMessageW, SetForegroundWindow, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
-    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_HOTKEY, WNDCLASSW, WS_OVERLAPPED,
+    WINDOW_EX_STYLE, WM_APP, WM_CONTEXTMENU, WM_HOTKEY, WM_SETTINGCHANGE, WNDCLASSW, WS_OVERLAPPED,
 };
 use windows::core::{PCWSTR, w};
 
@@ -37,7 +37,7 @@ type Handler = Box<dyn Fn(TrayEvent) + Send + Sync>;
 static HANDLER: OnceLock<Handler> = OnceLock::new();
 static SHARED: OnceLock<Arc<Mutex<Tray>>> = OnceLock::new();
 static HOTKEY_OK: OnceLock<bool> = OnceLock::new();
-static ICONS: OnceLock<[isize; 5]> = OnceLock::new();
+static ICONS: OnceLock<[[isize; 5]; 2]> = OnceLock::new();
 static TASKBAR_CREATED: OnceLock<u32> = OnceLock::new();
 static TRAY_HWND: OnceLock<isize> = OnceLock::new();
 
@@ -74,7 +74,7 @@ impl TrayHandle {
         s.clone_from(tray);
         drop(s);
         let _ = unsafe {
-            windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(hwnd(self.hwnd)), WM_REFRESH, WPARAM(0), LPARAM(0))
+            PostMessageW(Some(hwnd(self.hwnd)), WM_REFRESH, WPARAM(0), LPARAM(0))
         };
     }
 
@@ -108,7 +108,7 @@ fn data(h: HWND) -> NOTIFYICONDATAW {
     let mut nid = base(h);
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = WM_TRAY;
-    nid.hIcon = HICON(ICONS.get().unwrap()[index(state)] as *mut _);
+    nid.hIcon = HICON(ICONS.get().unwrap()[usize::from(light_taskbar())][index(state)] as *mut _);
     for (dst, src) in nid.szTip.iter_mut().zip(tip.encode_utf16().take(127)) {
         *dst = src;
     }
@@ -192,6 +192,10 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) };
             LRESULT(0)
         }
+        WM_SETTINGCHANGE => {
+            let _ = unsafe { PostMessageW(Some(h), WM_REFRESH, WPARAM(0), LPARAM(0)) };
+            LRESULT(0)
+        }
         m if Some(&m) == TASKBAR_CREATED.get() => {
             add(h);
             LRESULT(0)
@@ -200,7 +204,6 @@ unsafe extern "system" fn wndproc(h: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     }
 }
 
-// ponytail: taskbar theme is read once at startup; rebuild the icons on WM_SETTINGCHANGE if theme switching matters.
 fn light_taskbar() -> bool {
     let mut value = 0u32;
     let mut size = 4u32;
@@ -256,13 +259,14 @@ pub fn spawn(on_event: impl Fn(TrayEvent) + Send + Sync + 'static) -> TrayHandle
     std::thread::spawn(move || unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let size = GetSystemMetrics(SM_CXSMICON).max(16) as usize;
-        let ink = if light_taskbar() { [0, 0, 0] } else { [255, 255, 255] };
         let mask = vec![0u8; size * size];
-        let icons = [TrayState::Idle, TrayState::Playing, TrayState::Muted, TrayState::Progress, TrayState::Problem].map(|st| {
-            let bgra = icon_rgba(st, size, ink);
-            CreateIcon(Some(instance.into()), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
-                .map(|h| h.0 as isize)
-                .unwrap_or(0)
+        let icons = [false, true].map(|light_taskbar| {
+            [TrayState::Idle, TrayState::Playing, TrayState::Muted, TrayState::Progress, TrayState::Problem].map(|st| {
+                let bgra = icon_rgba(st, size, crate::icon::tray_ink(light_taskbar));
+                CreateIcon(Some(instance.into()), size as i32, size as i32, 1, 32, mask.as_ptr(), bgra.as_ptr())
+                    .map(|h| h.0 as isize)
+                    .unwrap_or(0)
+            })
         });
         let _ = ICONS.set(icons);
         let _ = TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
