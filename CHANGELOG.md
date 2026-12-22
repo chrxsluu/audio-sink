@@ -6,6 +6,8 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 
 ## [Unreleased]
 
+- feat: **Even out loudness** is now set per device, with a checkbox under Output while the device plays. It moved there from Settings. If you had it on, it stays on for every device you've already paired, and new devices start with it off. If audio-sink can't even out the sound, a line under the checkbox says so.
+- bugfix: when the chosen output is unplugged and Windows default fails too, the Output field says "unplugged" instead of "not responding".
 - feat: **Mute** with **Ctrl+Alt+M** from any app, from the tray menu, or with a button beside the volume. The device stays connected and keeps its volume, a short dropout doesn't unmute it, and the tray icon shows a cross while it's muted. If another app already uses the keys, Settings says so.
 - chore: releases start from a **Run workflow** button on GitHub, which creates the version tag itself. Pushing a tag no longer releases.
 - deps: egui and eframe 0.38.0 → 0.38.1.
