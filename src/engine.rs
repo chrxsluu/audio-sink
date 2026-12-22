@@ -147,6 +147,9 @@ impl Engine {
                     self.playing = None;
                     self.activity = Activity::Idle;
                     self.listen_all(&mut fx);
+                } else if self.switching_to(&id) {
+                    self.switch_from = None;
+                    self.activity = Activity::Playing;
                 } else if opening {
                     self.listen_all(&mut fx);
                 }
@@ -1063,6 +1066,28 @@ mod tests {
             t.go(Input::Opened { id: id("tab") });
             assert_eq!(t.e.playing(), Some("tab"));
         }
+    }
+
+    #[test]
+    fn a_cancelled_switch_failing_after_bluetooth_comes_back_does_not_retry() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Switch { id: id("phone") });
+        t.go(Input::Disconnect);
+        t.go(Input::Radio { on: false });
+        t.go(Input::Radio { on: true });
+        t.go(Input::OpenFailed { id: id("phone") });
+        assert_eq!(t.e.activity(), &Activity::Idle);
+        assert!((1..=120).all(|s| !connects(&t.at(s, Input::Tick))));
+    }
+
+    #[test]
+    fn unpairing_the_device_being_switched_to_ends_the_switch() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Switch { id: id("phone") });
+        assert_eq!(t.go(Input::DeviceRemoved { id: id("phone") }), vec![close("phone")]);
+        assert_eq!((t.e.playing(), t.e.activity()), (Some("fire"), &Activity::Playing));
     }
 
     #[test]
