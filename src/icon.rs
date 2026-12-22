@@ -52,6 +52,10 @@ pub fn muted(size: usize) -> Vec<bool> {
     mark
 }
 
+pub fn tray_ink(light_taskbar: bool) -> [u8; 3] {
+    if light_taskbar { [0; 3] } else { [255; 3] }
+}
+
 pub fn app_rgba(size: usize) -> Vec<u8> {
     let mark = ink(size, true);
     let edge = size >= 48;
@@ -136,6 +140,11 @@ mod tests {
             at = (at + header + size).next_multiple_of(4);
         }
         found
+    }
+
+    #[test]
+    fn the_tray_mark_contrasts_with_the_taskbar() {
+        assert_eq!((tray_ink(true), tray_ink(false)), ([0; 3], [255; 3]));
     }
 
     #[test]
