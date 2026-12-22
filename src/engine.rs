@@ -137,6 +137,7 @@ impl Engine {
             }
             Input::DeviceRemoved { id } => {
                 self.present.remove(&id);
+                let opening = self.conns.get(&id) == Some(&Conn::Opening);
                 self.close(&id, &mut fx);
                 if self.retry.as_ref().is_some_and(|r| r.id == id) {
                     self.retry = None;
@@ -146,12 +147,14 @@ impl Engine {
                     self.playing = None;
                     self.activity = Activity::Idle;
                     self.listen_all(&mut fx);
+                } else if opening {
+                    self.listen_all(&mut fx);
                 }
             }
             Input::Opened { id } => self.opened(id, &mut fx),
             Input::OpenFailed { id } => {
                 self.conns.remove(&id);
-                self.requested_close.insert(id.clone());
+                let cancelled = !self.requested_close.insert(id.clone());
                 fx.push(Effect::Close { id: id.clone() });
                 if self.switching_to(&id) {
                     self.switch_from = None;
@@ -159,7 +162,7 @@ impl Engine {
                 } else if self.startup_attempt.as_deref() == Some(id.as_str()) {
                     self.startup_attempt = None;
                     self.listen_all(&mut fx);
-                } else if self.playing.is_none() {
+                } else if self.playing.is_none() && !cancelled {
                     self.schedule_retry(&id, now);
                     self.listen_all(&mut fx);
                 }
@@ -443,7 +446,7 @@ impl Engine {
             }
         } else if self.playing.as_deref() == Some(id.as_str()) {
             return;
-        } else if self.playing.is_some() || self.settings.disconnected {
+        } else if self.playing.is_some() || self.settings.disconnected || self.requested_close.contains(&id) {
             self.conns.remove(&id);
             self.requested_close.insert(id.clone());
             fx.push(Effect::Close { id });
@@ -990,6 +993,10 @@ mod tests {
         }
         assert!((1..=120).all(|s| !connects(&t.at(s, Input::Tick))));
 
+        let mut e = Engine::new(settings_with(|s| (s.last_device, s.disconnected) = (Some(id("fire")), true)));
+        assert!(!connects(&e.step(Input::Startup, t.base)));
+        assert!(!connects(&e.step(Input::DeviceAdded { id: id("fire"), name: id("TV") }, t.base)));
+
         let mut restarted = T::with(t.e.settings().clone());
         assert!(!connects(&restarted.go(Input::Startup)));
         assert_eq!(restarted.go(Input::Opened { id: id("fire") }), vec![close("fire")]);
@@ -1011,7 +1018,7 @@ mod tests {
         assert_eq!(t.e.playing(), None);
 
         let mut t = mid_switch();
-        t.go(Input::OpenFailed { id: id("phone") });
+        assert_eq!(t.go(Input::OpenFailed { id: id("phone") }), vec![close("phone")]);
         assert_eq!(t.e.activity(), &Activity::Idle);
         assert!((1..=120).all(|s| !connects(&t.at(s, Input::Tick))));
     }
@@ -1041,6 +1048,29 @@ mod tests {
         assert_eq!(t.e.playing(), Some("tab"));
         t.go(Input::Closed { id: id("tab") });
         assert_eq!(t.e.activity(), &Activity::Reconnecting { attempt: 1 });
+    }
+
+    #[test]
+    fn a_cancelled_switch_cannot_get_in_before_the_clicked_device() {
+        for late in [Input::Opened { id: id("phone") }, Input::OpenFailed { id: id("phone") }] {
+            let mut t = T::new();
+            t.playing_fire();
+            t.go(Input::Switch { id: id("phone") });
+            t.go(Input::Disconnect);
+            t.go(Input::Connect { id: id("tab") });
+            assert_eq!(t.go(late), vec![close("phone")]);
+            assert_eq!((t.e.playing(), t.e.activity()), (None, &Activity::Idle));
+            t.go(Input::Opened { id: id("tab") });
+            assert_eq!(t.e.playing(), Some("tab"));
+        }
+    }
+
+    #[test]
+    fn unpairing_the_clicked_device_lets_the_others_connect() {
+        let mut t = disconnected();
+        t.go(Input::Connect { id: id("tab") });
+        let fx = t.go(Input::DeviceRemoved { id: id("tab") });
+        assert!(fx.contains(&listen("fire")) && fx.contains(&listen("phone")), "{fx:?}");
     }
 
     #[test]
