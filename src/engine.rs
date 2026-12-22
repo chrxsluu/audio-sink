@@ -23,7 +23,8 @@ pub enum Input {
     SetVolume { id: String, volume: u8 },
     ToggleMute,
     SetOutput { id: String, output: Option<OutputChoice> },
-    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
+    SetLoudness { id: String, on: bool },
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
     Radio { on: bool },
     Suspend,
     Resume,
@@ -233,7 +234,11 @@ impl Engine {
                 }
                 fx.push(Effect::Save);
             }
-            Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
+            Input::SetLoudness { id, on } => {
+                self.settings.devices.entry(id).or_default().even_loudness = on;
+                fx.push(Effect::Save);
+            }
+            Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
                 let s = &mut self.settings;
                 let startup_changed = s.start_with_windows != start_with_windows;
                 let incoming_changed = s.allow_incoming != allow_incoming;
@@ -241,7 +246,6 @@ impl Engine {
                 s.allow_incoming = allow_incoming;
                 s.reconnect = reconnect;
                 s.fix_silence = fix_silence;
-                s.even_loudness = even_loudness;
                 fx.push(Effect::Save);
                 if startup_changed {
                     fx.push(Effect::SetStartup { enabled: start_with_windows });
@@ -315,6 +319,10 @@ impl Engine {
 
     pub fn volume(&self, id: &str) -> u8 {
         if self.muted() == Some(id) { 0 } else { self.settings.devices.get(id).map_or(100, |d| d.volume) }
+    }
+
+    pub fn even_loudness(&self, id: &str) -> bool {
+        self.settings.devices.get(id).is_some_and(|d| d.even_loudness)
     }
 
     pub fn muted(&self) -> Option<&str> {
@@ -621,7 +629,7 @@ mod tests {
     fn startup_skips_blocked_last() {
         let mut t = T::with(settings_with(|s| {
             s.last_device = Some(id("fire"));
-            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: true, volume: 100, output: None });
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: true, volume: 100, ..Default::default() });
         }));
         let fx = t.go(Input::Startup);
         assert!(!fx.contains(&open("fire")) && !fx.contains(&listen("fire")), "{fx:?}");
@@ -631,7 +639,7 @@ mod tests {
     #[test]
     fn opened_closes_other_listeners_and_applies_volume() {
         let mut t = T::with(settings_with(|s| {
-            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: false, volume: 70, output: None });
+            s.devices.insert(id("fire"), DeviceSettings { name: id("Fire TV Stick 4K"), blocked: false, volume: 70, ..Default::default() });
         }));
         t.go(Input::Startup);
         let fx = t.go(Input::Opened { id: id("fire") });
@@ -817,7 +825,7 @@ mod tests {
     #[test]
     fn opened_applies_saved_output() {
         let mut t = T::with(settings_with(|s| {
-            s.devices.insert(id("fire"), DeviceSettings { name: id("TV"), blocked: false, volume: 70, output: hp() });
+            s.devices.insert(id("fire"), DeviceSettings { name: id("TV"), blocked: false, volume: 70, output: hp(), ..Default::default() });
         }));
         t.go(Input::Startup);
         let fx = t.go(Input::Opened { id: id("fire") });
@@ -866,24 +874,26 @@ mod tests {
     fn incoming_off_closes_listeners() {
         let mut t = T::new();
         t.go(Input::Startup);
-        let off = Input::SetSwitches { start_with_windows: true, allow_incoming: false, reconnect: true, fix_silence: true, even_loudness: false };
+        let off = Input::SetSwitches { start_with_windows: true, allow_incoming: false, reconnect: true, fix_silence: true };
         let fx = t.go(off);
         for d in ["fire", "phone", "tab"] {
             assert!(fx.contains(&close(d)), "{fx:?}");
         }
         assert!(fx.contains(&Effect::Save) && !fx.iter().any(|f| matches!(f, Effect::SetStartup { .. })));
-        let on = Input::SetSwitches { start_with_windows: false, allow_incoming: true, reconnect: true, fix_silence: true, even_loudness: false };
+        let on = Input::SetSwitches { start_with_windows: false, allow_incoming: true, reconnect: true, fix_silence: true };
         let fx = t.go(on);
         assert!(fx.contains(&listen("fire")) && fx.contains(&Effect::SetStartup { enabled: false }), "{fx:?}");
     }
 
     #[test]
-    fn even_loudness_switch_is_saved() {
+    fn loudness_is_saved_per_device() {
         let mut t = T::new();
         t.go(Input::Startup);
-        let on = Input::SetSwitches { start_with_windows: true, allow_incoming: true, reconnect: true, fix_silence: true, even_loudness: true };
-        let fx = t.go(on);
-        assert!(t.e.settings().even_loudness && fx.contains(&Effect::Save), "{fx:?}");
+        let fx = t.go(Input::SetLoudness { id: id("fire"), on: true });
+        assert!(fx.contains(&Effect::Save), "{fx:?}");
+        assert_eq!((t.e.even_loudness("fire"), t.e.even_loudness("phone")), (true, false));
+        t.go(Input::SetLoudness { id: id("fire"), on: false });
+        assert!(!t.e.even_loudness("fire"));
     }
 
     #[test]

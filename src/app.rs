@@ -218,7 +218,7 @@ impl Worker {
     fn wanted_relay(&self) -> Option<(String, String)> {
         let id = self.engine.playing()?;
         let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
-        view::relay_target(saved, &self.outputs, &self.default_output_id, self.engine.settings().even_loudness).map(|render| (id.to_string(), render))
+        view::relay_target(saved, &self.outputs, &self.default_output_id, self.engine.even_loudness(id)).map(|render| (id.to_string(), render))
     }
 
     fn wants_relay(&self, id: &str) -> bool {
@@ -264,8 +264,8 @@ impl Worker {
     }
 
     fn reconcile(&mut self) {
-        if let Some((_, relay)) = &self.relay {
-            relay.set_compress(self.engine.settings().even_loudness);
+        if let Some((device, relay)) = &self.relay {
+            relay.set_compress(self.engine.even_loudness(device));
         }
         let wanted = self.wanted_relay();
         let mut retrying = false;
@@ -303,7 +303,7 @@ impl Worker {
             if !retrying {
                 self.audio.set_mute(&device, true);
             }
-            match Relay::start(&capture, &render, volume, self.engine.settings().relay, self.engine.settings().compressor, self.engine.settings().even_loudness) {
+            match Relay::start(&capture, &render, volume, self.engine.settings().relay, self.engine.settings().compressor, self.engine.even_loudness(&device)) {
                 Ok(relay) => {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
@@ -375,8 +375,9 @@ impl Worker {
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::ToggleMute => Input::ToggleMute,
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
-            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
-                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
+            UiCommand::SetLoudness(id, on) => Input::SetLoudness { id, on },
+            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
+                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence }
             }
             UiCommand::RestartAudio => {
                 self.manual = true;
