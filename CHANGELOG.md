@@ -4,7 +4,7 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.7.0] - 2026-12-22
 
 - feat: **Disconnect** replaces **Turn off**. After it, every device is listed the same way and nothing connects on its own, even after a restart, until you click **Connect** on one of them. If the last device you used was turned off, audio-sink starts disconnected after the update. Any other device you had turned off can connect on its own again.
 
@@ -132,6 +132,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.7.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.7.0
 [1.6.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.6.0
 [1.5.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.5.0
 [1.4.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.4.0
