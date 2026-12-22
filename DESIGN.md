@@ -184,6 +184,7 @@ Dotted, square and quiet until touched.
 ### Inputs / Fields
 - **Volume slider:** a dotted 1px track. A solid 3px Ink White fill runs to the value, with a 10×16px square thumb, and the value is set in Title at the right in a 32px slot. Arrow keys step by 1, Page Up and Page Down by 10, Home and End jump to the ends. While muted, the track, fill, thumb and number turn Mute Grey and keep the saved value.
 - **Checkbox:** a whole-row hit target. A 16px square has a solid 1px border and an 8px Ink White square inside when on. The title is in Body with a Label hint beneath in Mute Grey, and each option ends on a dotted rule.
+- **Even out loudness row:** the same checkbox and title in a 28px row under Output, with no rule. The hint is a tooltip, shown on hover and on keyboard focus, and the accessible description. While it can't work, the row grows to 46px for a second line in 12px bold Signal Amber, led by the progress ring: "Not working right now, trying again".
 
 ### Status Line (signature)
 Optional chip, then the tone mark, then the words in the tone's colour and weight. The marks are painted: the progress ring is eight 1.1px dots on a 4.5px radius; the problem cross is two 1.6px strokes. The copy is short and plain, mostly lowercase:

@@ -4,7 +4,7 @@ pub mod theme;
 use crate::dither::{HISTORY_COLUMNS, history_mask};
 use crate::settings::Settings;
 use crate::update::{Release, UpdateState};
-use crate::view::{OutputView, Row, RowAction, Screen, Status, Tone};
+use crate::view::{Loudness, OutputView, Row, RowAction, Screen, Status, Tone};
 use egui::{
     Align2, Color32, ColorImage, FontId, Key, Painter, Rect, Response, Role, Sense, Shape, Stroke, TextureHandle,
     TextureOptions, Ui, WidgetInfo, pos2, vec2,
@@ -28,8 +28,9 @@ pub enum UiCommand {
     SetVolume(String, u8),
     ToggleMute,
     SetOutput(String, Option<crate::settings::OutputChoice>),
+    SetLoudness(String, bool),
     RestartAudio,
-    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool, even_loudness: bool },
+    SetSwitches { start_with_windows: bool, allow_incoming: bool, reconnect: bool, fix_silence: bool },
     OpenBluetoothSettings,
     OpenLogFolder,
     CheckForUpdates,
@@ -166,7 +167,7 @@ impl Popup {
                 ui.add_space(18.0);
                 device_rows(ui, "Sources", rows, cmds);
             }
-            Screen::Current { id, name, volume, muted, output, status, restart_busy, rows, .. } => {
+            Screen::Current { id, name, volume, muted, output, loudness, status, restart_busy, rows, .. } => {
                 truncated(ui, name, theme::strong(20.0), INK, Role::Heading);
                 ui.add_space(2.0);
                 status_line(ui, status);
@@ -181,6 +182,10 @@ impl Popup {
                 ui.add_space(12.0);
                 if let Some(choice) = self.output_picker(ui, name, output) {
                     cmds.push(UiCommand::SetOutput(id.clone(), choice));
+                }
+                ui.add_space(8.0);
+                if loudness_row(ui, *loudness) {
+                    cmds.push(UiCommand::SetLoudness(id.clone(), *loudness == Loudness::Off));
                 }
                 ui.add_space(16.0);
                 ui.horizontal(|ui| {
@@ -320,13 +325,12 @@ impl Popup {
             ui.label(egui::RichText::new("Settings").font(theme::strong(14.0)));
         });
         ui.add_space(14.0);
-        let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence, settings.even_loudness);
-        let options: [(&mut bool, &str, &str); 5] = [
+        let mut s = (settings.start_with_windows, settings.allow_incoming, settings.reconnect, settings.fix_silence);
+        let options: [(&mut bool, &str, &str); 4] = [
             (&mut s.0, "Start with Windows", "Runs in the tray when you sign in."),
             (&mut s.1, "Let devices connect on their own", "A paired device can start playing here without a click on the PC."),
             (&mut s.2, "Reconnect after a drop", "Tries again for about a minute if the link drops."),
             (&mut s.3, "Fix silent audio", "Restarts the sound when a device says it's playing but nothing comes through."),
-            (&mut s.4, "Even out loudness", "Brings quiet voices up and loud scenes down. On Windows default, the sound is routed through audio-sink to do this, which adds a few milliseconds of delay."),
         ];
         let mut changed = false;
         dotted_hline(ui.painter(), ui.cursor().min.x, ui.cursor().min.x + ui.available_width(), ui.cursor().min.y);
@@ -339,7 +343,6 @@ impl Popup {
                 allow_incoming: s.1,
                 reconnect: s.2,
                 fix_silence: s.3,
-                even_loudness: s.4,
             });
         }
         let mut on = speaker.on;
@@ -361,8 +364,11 @@ impl Popup {
         } else {
             "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."
         };
-        ui.label(egui::RichText::new(hotkey).font(theme::small()).color(MUTE));
-        ui.add_space(14.0);
+        for line in [hotkey, "Even out loudness is under Output while a device plays."] {
+            ui.label(egui::RichText::new(line).font(theme::small()).color(MUTE));
+            ui.add_space(6.0);
+        }
+        ui.add_space(8.0);
         for (label, cmd) in [
             ("Pair a new device", UiCommand::OpenBluetoothSettings),
             ("Open log folder", UiCommand::OpenLogFolder),
@@ -650,6 +656,39 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
     }
 }
 
+fn loudness_row(ui: &mut Ui, loudness: Loudness) -> bool {
+    const TITLE: &str = "Even out loudness";
+    const HINT: &str = "Brings quiet voices up and loud scenes down. On Windows default, this adds a few milliseconds of delay.";
+    const FAILING: &str = "Not working right now, trying again";
+    let (on, failing) = (loudness != Loudness::Off, loudness == Loudness::Failing);
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), if failing { 46.0 } else { 28.0 }), Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, TITLE));
+    ui.ctx().accesskit_node_builder(response.id, |b| b.set_description(if failing { format!("{FAILING}. {HINT}") } else { HINT.into() }));
+    let painter = ui.painter();
+    check_mark(painter, rect.min + vec2(0.0, 6.0), on);
+    painter.text(rect.min + vec2(28.0, 14.0), Align2::LEFT_CENTER, TITLE, theme::body(), INK);
+    if failing {
+        glyph(painter, Tone::Progress, rect.min + vec2(34.0, 35.0));
+        painter.text(rect.min + vec2(46.0, 35.0), Align2::LEFT_CENTER, FAILING, theme::strong(12.0), AMBER);
+    }
+    focus_ring(ui, &response);
+    if response.has_focus() && !response.hovered() {
+        response.show_tooltip_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(HINT);
+        });
+    }
+    response.on_hover_text(HINT).clicked()
+}
+
+fn check_mark(painter: &Painter, min: egui::Pos2, on: bool) {
+    let bx = Rect::from_min_size(min, vec2(16.0, 16.0));
+    painter.rect_stroke(bx, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+    if on {
+        painter.rect_filled(bx.shrink(4.0), 0.0, INK);
+    }
+}
+
 fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
     let top = ui.cursor().min.y;
     let width = ui.available_width();
@@ -662,11 +701,7 @@ fn checkbox(ui: &mut Ui, value: &mut bool, title: &str, hint: &str) -> bool {
     response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, *value, title));
     ui.ctx().accesskit_node_builder(response.id, |b| b.set_description(hint));
     let painter = ui.painter();
-    let bx = Rect::from_min_size(pos2(rect.left(), top + 12.0), vec2(16.0, 16.0));
-    painter.rect_stroke(bx, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
-    if *value {
-        painter.rect_filled(bx.shrink(4.0), 0.0, INK);
-    }
+    check_mark(painter, pos2(rect.left(), top + 12.0), *value);
     painter.text(pos2(rect.left() + 28.0, top + 10.0), Align2::LEFT_TOP, title, theme::body(), INK);
     painter.galley(pos2(rect.left() + 28.0, top + 30.0), hint_galley, MUTE);
     dotted_hline(painter, rect.left(), rect.right(), rect.bottom() - 1.0);
@@ -804,13 +839,14 @@ mod tests {
         assert!(cmds.contains(&UiCommand::SetSpeakerClass(true)), "{cmds:?}");
     }
 
-    fn playing(muted: bool) -> Screen {
+    fn playing(muted: bool, loudness: Loudness) -> Screen {
         Screen::Current {
             id: "tv".into(),
             name: "TV".into(),
             volume: 70,
             muted,
             output: output_view(None, &[], "Speakers"),
+            loudness,
             status: Status { text: String::new(), tone: Tone::Normal, chip: true, a11y: "Playing".into() },
             history: vec![],
             restart_busy: false,
@@ -824,8 +860,8 @@ mod tests {
             let ctx = setup();
             let mut popup = Popup::default();
             let off = SpeakerState::default();
-            let (_, tree) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, vec![]);
-            let (cmds, _) = frame(&ctx, &mut popup, &playing(muted), off, &UpdateState::Idle, click(&tree, label));
+            let (_, tree) = frame(&ctx, &mut popup, &playing(muted, Loudness::Off), off, &UpdateState::Idle, vec![]);
+            let (cmds, _) = frame(&ctx, &mut popup, &playing(muted, Loudness::Off), off, &UpdateState::Idle, click(&tree, label));
             assert_eq!(cmds, vec![UiCommand::ToggleMute], "{label}");
         }
     }
@@ -845,14 +881,33 @@ mod tests {
     }
 
     #[test]
-    fn ticking_even_out_loudness_sends_the_switch() {
+    fn clicking_even_out_loudness_flips_it_for_the_playing_device() {
+        for (loudness, want) in [(Loudness::Off, true), (Loudness::On, false), (Loudness::Failing, false)] {
+            let ctx = setup();
+            let mut popup = Popup::default();
+            let off = SpeakerState::default();
+            let screen = playing(false, loudness);
+            let (_, tree) = frame(&ctx, &mut popup, &screen, off, &UpdateState::Idle, vec![]);
+            let failing = node(&tree, "Even out loudness").and_then(|n| n.description()).is_some_and(|d| d.starts_with("Not working right now"));
+            assert_eq!(failing, loudness == Loudness::Failing);
+            let (cmds, _) = frame(&ctx, &mut popup, &screen, off, &UpdateState::Idle, click(&tree, "Even out loudness"));
+            assert_eq!(cmds, vec![UiCommand::SetLoudness("tv".into(), want)], "{loudness:?}");
+        }
+    }
+
+    #[test]
+    fn tabbing_to_even_out_loudness_explains_it_inside_the_popup() {
         let ctx = setup();
         let mut popup = Popup::default();
-        popup.open_settings();
-        let off = SpeakerState::default();
-        let (_, tree) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, vec![]);
-        let (cmds, _) = frame(&ctx, &mut popup, &Screen::NoDevices, off, &UpdateState::Idle, click(&tree, "Even out loudness"));
-        assert!(cmds.iter().any(|c| matches!(c, UiCommand::SetSwitches { even_loudness: true, .. })), "{cmds:?}");
+        let hint = "Brings quiet voices up and loud scenes down. On Windows default, this adds a few milliseconds of delay.";
+        let explained = (0..12).find_map(|_| {
+            frame(&ctx, &mut popup, &playing(false, Loudness::Off), SpeakerState::default(), &UpdateState::Idle, press(Key::Tab));
+            let (_, tree) = frame(&ctx, &mut popup, &playing(false, Loudness::Off), SpeakerState::default(), &UpdateState::Idle, vec![]);
+            let on_row = tree.nodes.iter().any(|(id, n)| *id == tree.focus && n.label() == Some("Even out loudness"));
+            on_row.then(|| tree.nodes.iter().find(|(_, n)| n.value() == Some(hint)).and_then(|(_, n)| n.bounds()))
+        });
+        let shown = explained.expect("the row takes focus").expect("the hint shows");
+        assert!(shown.x1 - shown.x0 <= f64::from(theme::WIDTH - 2.0 * PAD), "{shown:?}");
     }
 
     #[test]

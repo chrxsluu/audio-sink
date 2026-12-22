@@ -1,7 +1,7 @@
 use audio_sink::settings::Settings;
 use audio_sink::ui::{Popup, theme};
 use audio_sink::update::{Release, UpdateState};
-use audio_sink::view::{Row, RowAction, Screen, Status, Tone};
+use audio_sink::view::{Loudness, Row, RowAction, Screen, Status, Tone};
 use std::io::Write;
 
 fn row(id: &str, name: &str, off: bool, playing: bool) -> Row {
@@ -38,11 +38,20 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
             ],
             "Speakers (Realtek)",
         ),
+        loudness: Loudness::Off,
         status: st,
         history,
         restart_busy: busy,
         rows: vec![row("phone", "Phone", false, true), row("tab", "Tablet", true, true)],
     }
+}
+
+fn with_loudness(value: Loudness) -> Screen {
+    let mut screen = current(status("", Tone::Normal, true), 0.6, false);
+    if let Screen::Current { loudness, .. } = &mut screen {
+        *loudness = value;
+    }
+    screen
 }
 
 fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
@@ -54,6 +63,8 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
     vec![
         ("Playing", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
         ("Output open", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
+        ("Even out loudness", with_loudness(Loudness::On), false, UpdateState::Idle),
+        ("Loudness failing", with_loudness(Loudness::Failing), false, UpdateState::Idle),
         ("Quiet", current(status("quiet", Tone::Normal, true), 0.0, false), false, UpdateState::Idle),
         ("Muted", current(status("muted", Tone::Normal, false), 0.6, false), false, UpdateState::Idle),
         ("Restarting", current(status("SILENT restarting (1/3)", Tone::Progress, false), 0.0, true), false, UpdateState::Idle),
@@ -95,7 +106,7 @@ impl eframe::App for Preview {
             ui.spacing_mut().item_spacing = egui::vec2(16.0, 16.0);
             let all = states();
             let mut popups = self.popups.iter_mut();
-            for chunk in all.chunks(7) {
+            for chunk in all.chunks(8) {
                 ui.horizontal_top(|ui| {
                     for (name, screen, _, update) in chunk {
                         let popup = popups.next().unwrap();

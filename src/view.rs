@@ -43,9 +43,13 @@ pub fn relay_target(saved: Option<&OutputChoice>, outputs: &[OutputDevice], defa
     effective_output(saved, outputs).or_else(|| (even_loudness && !default_id.is_empty()).then(|| default_id.to_string()))
 }
 
+pub fn relay_down(failed: Option<&(String, String)>, wanted: Option<&(String, String)>) -> bool {
+    failed.is_some() && failed == wanted
+}
+
 fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputView {
     let mut view = output_view(saved, &audio.outputs, &audio.default_output);
-    if let (true, Some(c)) = (audio.relay_failed, saved) {
+    if let (true, Some(c), Some(_)) = (audio.relay_failed, saved, effective_output(saved, &audio.outputs)) {
         view.label = format!("{} not responding · using {}", c.name, audio.default_output);
     }
     view
@@ -70,6 +74,13 @@ pub fn output_view(saved: Option<&OutputChoice>, outputs: &[OutputDevice], defau
         choices.push(OutputRow { choice: Some(c.clone()), label: format!("{} (unplugged)", c.name), selected: true, available: false });
     }
     OutputView { label, choices }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loudness {
+    Off,
+    On,
+    Failing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +139,7 @@ pub enum Screen {
         volume: u8,
         muted: bool,
         output: OutputView,
+        loudness: Loudness,
         status: Status,
         history: Vec<f32>,
         restart_busy: bool,
@@ -229,6 +241,11 @@ pub fn screen(engine: &Engine, audio: &AudioState) -> Screen {
             volume: engine.settings().devices.get(id).map_or(100, |d| d.volume),
             muted: engine.muted() == Some(id),
             output: current_output(engine.settings().devices.get(id).and_then(|d| d.output.as_ref()), audio),
+            loudness: match (engine.even_loudness(id), audio.relay_failed) {
+                (false, _) => Loudness::Off,
+                (true, false) => Loudness::On,
+                (true, true) => Loudness::Failing,
+            },
             status: current_status(engine, audio),
             history: audio.history.clone(),
             restart_busy: audio.restarting.is_some() || audio.manual_restart,
@@ -503,6 +520,43 @@ mod tests {
         let audio = AudioState { outputs: outputs(), default_output: "Speakers".into(), relay_failed: true, ..audible() };
         let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
         assert_eq!(output.label, "Headphones not responding · using Speakers");
+    }
+
+    #[test]
+    fn an_unplugged_output_is_not_blamed_for_a_failed_default() {
+        let mut e = playing();
+        e.step(Input::SetOutput { id: "fire".into(), output: Some(hp_choice()) }, Instant::now());
+        let audio = AudioState { outputs: outputs()[..1].to_vec(), default_output: "Speakers".into(), relay_failed: true, ..audible() };
+        let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
+        assert_eq!(output.label, "Headphones unplugged · using Speakers");
+    }
+
+    #[test]
+    fn only_a_failure_of_the_wanted_playback_counts() {
+        let pair = |device: &str, output: &str| (device.to_string(), output.to_string());
+        let wanted = pair("fire", "spk");
+        assert!(relay_down(Some(&wanted), Some(&wanted)));
+        assert!(!relay_down(Some(&pair("fire", "hp")), Some(&wanted)));
+        assert!(!relay_down(Some(&pair("phone", "spk")), Some(&wanted)));
+        assert!(!relay_down(None, None));
+    }
+
+    #[test]
+    fn loudness_says_when_it_is_not_working() {
+        let loudness = |e: &Engine, relay_failed| match screen(e, &AudioState { relay_failed, ..audible() }) {
+            Screen::Current { loudness, .. } => loudness,
+            other => panic!("{other:?}"),
+        };
+        let mut e = playing();
+        e.step(Input::SetLoudness { id: "phone".into(), on: true }, Instant::now());
+        assert_eq!((loudness(&e, false), loudness(&e, true)), (Loudness::Off, Loudness::Off));
+        e.step(Input::SetLoudness { id: "fire".into(), on: true }, Instant::now());
+        assert_eq!((loudness(&e, false), loudness(&e, true)), (Loudness::On, Loudness::Failing));
+
+        e.step(Input::SetLoudness { id: "phone".into(), on: false }, Instant::now());
+        e.step(Input::Switch { id: "phone".into() }, Instant::now());
+        e.step(Input::Opened { id: "phone".into() }, Instant::now());
+        assert_eq!((e.playing(), loudness(&e, false)), (Some("phone"), Loudness::Off), "a switch uses the new device's own setting");
     }
 
     #[test]

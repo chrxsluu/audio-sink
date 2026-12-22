@@ -52,6 +52,7 @@ pub fn apply(ctx: &egui::Context) {
         v.extreme_bg_color = BG;
         v.override_text_color = Some(INK);
         v.weak_text_color = Some(MUTE);
+        v.menu_corner_radius = egui::CornerRadius::ZERO;
         v.window_shadow = egui::epaint::Shadow::NONE;
         v.popup_shadow = egui::epaint::Shadow::NONE;
         v.window_corner_radius = egui::CornerRadius::ZERO;
@@ -66,5 +67,6 @@ pub fn apply(ctx: &egui::Context) {
         }
         style.spacing.item_spacing = egui::vec2(8.0, 0.0);
         style.spacing.scroll.bar_width = 4.0;
+        style.spacing.tooltip_width = WIDTH - 2.0 * PAD;
     });
 }

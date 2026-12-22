@@ -218,7 +218,7 @@ impl Worker {
     fn wanted_relay(&self) -> Option<(String, String)> {
         let id = self.engine.playing()?;
         let saved = self.engine.settings().devices.get(id).and_then(|d| d.output.as_ref());
-        view::relay_target(saved, &self.outputs, &self.default_output_id, self.engine.settings().even_loudness).map(|render| (id.to_string(), render))
+        view::relay_target(saved, &self.outputs, &self.default_output_id, self.engine.even_loudness(id)).map(|render| (id.to_string(), render))
     }
 
     fn wants_relay(&self, id: &str) -> bool {
@@ -264,17 +264,14 @@ impl Worker {
     }
 
     fn reconcile(&mut self) {
-        if let Some((_, relay)) = &self.relay {
-            relay.set_compress(self.engine.settings().even_loudness);
+        if let Some((device, relay)) = &self.relay {
+            relay.set_compress(self.engine.even_loudness(device));
         }
         let wanted = self.wanted_relay();
-        let mut retrying = false;
-        if let Some((pair, at)) = &self.relay_failed
-            && (Some(pair) != wanted.as_ref() || at.elapsed() >= RELAY_RETRY)
-        {
-            retrying = Some(pair) == wanted.as_ref();
+        if self.relay_failed.as_ref().is_some_and(|(pair, _)| Some(pair) != wanted.as_ref()) {
             self.relay_failed = None;
         }
+        let retrying = self.relay_failed.as_ref().is_some_and(|(_, at)| at.elapsed() >= RELAY_RETRY);
         let current = self.relay.as_ref().map(|(d, r)| (d.clone(), r.render_id().to_string()));
         if let Some(pair) = current.clone().filter(|_| self.relay.as_ref().is_some_and(|(_, r)| r.failed())) {
             system::log("relay output stopped responding, using Windows default");
@@ -282,7 +279,7 @@ impl Worker {
         }
         let streaming = self.sample.is_streaming == Some(true);
         let broken = self.relay.as_ref().is_some_and(|(_, r)| r.failed() || (r.stalled() && streaming));
-        let desired = wanted.filter(|w| !self.gave_up_on(w));
+        let desired = wanted.filter(|w| retrying || !self.gave_up_on(w));
         let kicking = self.tracker.recovery().is_some_and(|r| r.phase() == Phase::KickMuted);
         if desired == current && !broken {
             return;
@@ -303,11 +300,12 @@ impl Worker {
             if !retrying {
                 self.audio.set_mute(&device, true);
             }
-            match Relay::start(&capture, &render, volume, self.engine.settings().relay, self.engine.settings().compressor, self.engine.settings().even_loudness) {
+            match Relay::start(&capture, &render, volume, self.engine.settings().relay, self.engine.settings().compressor, self.engine.even_loudness(&device)) {
                 Ok(relay) => {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
                     self.relay = Some((device, relay));
+                    self.relay_failed = None;
                 }
                 Err(e) => {
                     system::log(&format!("relay failed for {device}, using Windows default: {e}"));
@@ -375,8 +373,9 @@ impl Worker {
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::ToggleMute => Input::ToggleMute,
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },
-            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness } => {
-                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence, even_loudness }
+            UiCommand::SetLoudness(id, on) => Input::SetLoudness { id, on },
+            UiCommand::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence } => {
+                Input::SetSwitches { start_with_windows, allow_incoming, reconnect, fix_silence }
             }
             UiCommand::RestartAudio => {
                 self.manual = true;
@@ -647,7 +646,7 @@ impl Worker {
             restarting: r.restarting(),
             manual_restart: r.kick_reason() == Some(KickReason::Manual),
             exhausted: r.exhausted(),
-            relay_failed: self.relay_failed.is_some(),
+            relay_failed: view::relay_down(self.relay_failed.as_ref().map(|(pair, _)| pair), self.wanted_relay().as_ref()),
             outputs: self.outputs.clone(),
             default_output: self.default_output.clone(),
         });
