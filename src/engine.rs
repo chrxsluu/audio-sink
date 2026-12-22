@@ -150,7 +150,8 @@ impl Engine {
                 } else if self.switching_to(&id) {
                     self.switch_from = None;
                     self.activity = Activity::Playing;
-                } else if opening {
+                } else if opening && self.playing.is_none() {
+                    self.activity = Activity::Idle;
                     self.listen_all(&mut fx);
                 }
             }
@@ -347,6 +348,14 @@ impl Engine {
     fn connect(&mut self, id: &str, fx: &mut Vec<Effect>) {
         if std::mem::take(&mut self.settings.disconnected) {
             fx.push(Effect::Save);
+        }
+        let others: Vec<String> =
+            self.conns.iter().filter(|(i, c)| **c == Conn::Opening && *i != id).map(|(i, _)| i.clone()).collect();
+        for other in &others {
+            self.close(other, fx);
+        }
+        if self.retry.take_if(|r| r.id != id).is_some() || !others.is_empty() {
+            self.activity = Activity::Idle;
         }
         self.open(id, fx);
     }
@@ -1088,6 +1097,52 @@ mod tests {
         t.go(Input::Switch { id: id("phone") });
         assert_eq!(t.go(Input::DeviceRemoved { id: id("phone") }), vec![close("phone")]);
         assert_eq!((t.e.playing(), t.e.activity()), (Some("fire"), &Activity::Playing));
+    }
+
+    #[test]
+    fn unpairing_the_device_being_resumed_ends_the_resume() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Suspend);
+        t.go(Input::Resume);
+        t.go(Input::DeviceRemoved { id: id("fire") });
+        assert_eq!(t.e.activity(), &Activity::Idle);
+    }
+
+    #[test]
+    fn unpairing_an_abandoned_device_keeps_the_current_switch() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Switch { id: id("phone") });
+        t.go(Input::Switch { id: id("tab") });
+        t.go(Input::DeviceRemoved { id: id("phone") });
+        assert_eq!(t.e.activity(), &Activity::Switching { to: id("tab") });
+    }
+
+    #[test]
+    fn a_second_connect_cancels_the_first() {
+        let mut t = disconnected();
+        t.go(Input::Connect { id: id("phone") });
+        assert_eq!(t.go(Input::Connect { id: id("tab") }), vec![close("phone"), open("tab")]);
+        assert_eq!(t.go(Input::OpenFailed { id: id("phone") }), vec![close("phone")]);
+    }
+
+    #[test]
+    fn connecting_another_device_stops_reconnecting() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Closed { id: id("fire") });
+        t.go(Input::Connect { id: id("tab") });
+        assert_eq!(t.e.activity(), &Activity::Idle);
+        assert!((1..=120).all(|s| !t.at(s, Input::Tick).contains(&open("fire"))));
+    }
+
+    #[test]
+    fn connecting_the_dropped_device_keeps_its_mute() {
+        let mut t = muted_fire();
+        t.go(Input::Closed { id: id("fire") });
+        t.go(Input::Connect { id: id("fire") });
+        assert!(t.go(Input::Opened { id: id("fire") }).contains(&vol("fire", 0)));
     }
 
     #[test]
