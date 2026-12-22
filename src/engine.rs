@@ -151,7 +151,9 @@ impl Engine {
                     self.switch_from = None;
                     self.activity = Activity::Playing;
                 } else if opening && self.playing.is_none() {
-                    self.activity = Activity::Idle;
+                    if self.retry.is_none() {
+                        self.activity = Activity::Idle;
+                    }
                     self.listen_all(&mut fx);
                 }
             }
@@ -1143,6 +1145,16 @@ mod tests {
         t.go(Input::Closed { id: id("fire") });
         t.go(Input::Connect { id: id("fire") });
         assert!(t.go(Input::Opened { id: id("fire") }).contains(&vol("fire", 0)));
+    }
+
+    #[test]
+    fn unpairing_a_switch_target_keeps_showing_the_reconnect() {
+        let mut t = T::new();
+        t.playing_fire();
+        t.go(Input::Switch { id: id("phone") });
+        t.go(Input::Closed { id: id("fire") });
+        t.go(Input::DeviceRemoved { id: id("phone") });
+        assert_eq!(t.e.activity(), &Activity::Reconnecting { attempt: 1 });
     }
 
     #[test]
