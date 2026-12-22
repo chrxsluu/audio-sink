@@ -268,13 +268,10 @@ impl Worker {
             relay.set_compress(self.engine.even_loudness(device));
         }
         let wanted = self.wanted_relay();
-        let mut retrying = false;
-        if let Some((pair, at)) = &self.relay_failed
-            && (Some(pair) != wanted.as_ref() || at.elapsed() >= RELAY_RETRY)
-        {
-            retrying = Some(pair) == wanted.as_ref();
+        if self.relay_failed.as_ref().is_some_and(|(pair, _)| Some(pair) != wanted.as_ref()) {
             self.relay_failed = None;
         }
+        let retrying = self.relay_failed.as_ref().is_some_and(|(_, at)| at.elapsed() >= RELAY_RETRY);
         let current = self.relay.as_ref().map(|(d, r)| (d.clone(), r.render_id().to_string()));
         if let Some(pair) = current.clone().filter(|_| self.relay.as_ref().is_some_and(|(_, r)| r.failed())) {
             system::log("relay output stopped responding, using Windows default");
@@ -282,7 +279,7 @@ impl Worker {
         }
         let streaming = self.sample.is_streaming == Some(true);
         let broken = self.relay.as_ref().is_some_and(|(_, r)| r.failed() || (r.stalled() && streaming));
-        let desired = wanted.filter(|w| !self.gave_up_on(w));
+        let desired = wanted.filter(|w| retrying || !self.gave_up_on(w));
         let kicking = self.tracker.recovery().is_some_and(|r| r.phase() == Phase::KickMuted);
         if desired == current && !broken {
             return;
@@ -308,6 +305,7 @@ impl Worker {
                     let muted = self.audio.set_mute(&device, true);
                     system::log(&format!("relay started for {device} -> {render} (loopback muted: {muted}): {}", relay.info()));
                     self.relay = Some((device, relay));
+                    self.relay_failed = None;
                 }
                 Err(e) => {
                     system::log(&format!("relay failed for {device}, using Windows default: {e}"));
@@ -648,7 +646,7 @@ impl Worker {
             restarting: r.restarting(),
             manual_restart: r.kick_reason() == Some(KickReason::Manual),
             exhausted: r.exhausted(),
-            relay_failed: self.wanted_relay().is_some_and(|wanted| self.gave_up_on(&wanted)),
+            relay_failed: view::relay_down(self.relay_failed.as_ref().map(|(pair, _)| pair), self.wanted_relay().as_ref()),
             outputs: self.outputs.clone(),
             default_output: self.default_output.clone(),
         });

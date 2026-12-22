@@ -43,6 +43,10 @@ pub fn relay_target(saved: Option<&OutputChoice>, outputs: &[OutputDevice], defa
     effective_output(saved, outputs).or_else(|| (even_loudness && !default_id.is_empty()).then(|| default_id.to_string()))
 }
 
+pub fn relay_down(failed: Option<&(String, String)>, wanted: Option<&(String, String)>) -> bool {
+    failed.is_some() && failed == wanted
+}
+
 fn current_output(saved: Option<&OutputChoice>, audio: &AudioState) -> OutputView {
     let mut view = output_view(saved, &audio.outputs, &audio.default_output);
     if let (true, Some(c), Some(_)) = (audio.relay_failed, saved, effective_output(saved, &audio.outputs)) {
@@ -525,6 +529,16 @@ mod tests {
         let audio = AudioState { outputs: outputs()[..1].to_vec(), default_output: "Speakers".into(), relay_failed: true, ..audible() };
         let Screen::Current { output, .. } = screen(&e, &audio) else { panic!() };
         assert_eq!(output.label, "Headphones unplugged · using Speakers");
+    }
+
+    #[test]
+    fn only_a_failure_of_the_wanted_playback_counts() {
+        let pair = |device: &str, output: &str| (device.to_string(), output.to_string());
+        let wanted = pair("fire", "spk");
+        assert!(relay_down(Some(&wanted), Some(&wanted)));
+        assert!(!relay_down(Some(&pair("fire", "hp")), Some(&wanted)));
+        assert!(!relay_down(Some(&pair("phone", "spk")), Some(&wanted)));
+        assert!(!relay_down(None, None));
     }
 
     #[test]
