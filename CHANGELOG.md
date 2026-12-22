@@ -4,7 +4,7 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-21
 
 - feat: **Even out loudness** is now set per device, with a checkbox under Output while the device plays. It moved there from Settings. If you had it on, it stays on for every device you've already paired, and new devices start with it off. If audio-sink can't even out the sound, a line under the checkbox says so.
 - bugfix: when the chosen output is unplugged and Windows default fails too, the Output field says "unplugged" instead of "not responding".
@@ -128,6 +128,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.6.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.6.0
 [1.5.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.5.0
 [1.4.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.4.0
 [1.3.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0
