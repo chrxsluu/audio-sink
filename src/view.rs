@@ -538,6 +538,11 @@ mod tests {
         assert_eq!((loudness(&e, false), loudness(&e, true)), (Loudness::Off, Loudness::Off));
         e.step(Input::SetLoudness { id: "fire".into(), on: true }, Instant::now());
         assert_eq!((loudness(&e, false), loudness(&e, true)), (Loudness::On, Loudness::Failing));
+
+        e.step(Input::SetLoudness { id: "phone".into(), on: false }, Instant::now());
+        e.step(Input::Switch { id: "phone".into() }, Instant::now());
+        e.step(Input::Opened { id: "phone".into() }, Instant::now());
+        assert_eq!((e.playing(), loudness(&e, false)), (Some("phone"), Loudness::Off), "a switch uses the new device's own setting");
     }
 
     #[test]

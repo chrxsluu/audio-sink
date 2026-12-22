@@ -57,7 +57,7 @@ Right-click the tray icon for **Open**, **Settings**, **Mute** and **Quit**.
 
 ### Evening out loudness
 
-Tick **Even out loudness** under Output to bring quiet voices up and loud scenes down. Each device remembers its own setting, so it can be on for a TV and off for a phone. It's off until you tick it.
+Tick **Even out loudness** under Output to bring quiet voices up and loud scenes down. Each device remembers its own setting, so it can be on for a TV and off for a phone. New devices start with it off.
 
 On Windows default, audio-sink has to play the sound itself to do this, which adds a few milliseconds of delay. If it can't, the sound keeps playing as it is, a line under the checkbox says so, and audio-sink tries again every 30 seconds.
 

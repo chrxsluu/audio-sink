@@ -364,8 +364,11 @@ impl Popup {
         } else {
             "Another app uses Ctrl+Alt+M. Mute from the tray menu or the popup, or close that app and restart audio-sink."
         };
-        ui.label(egui::RichText::new(hotkey).font(theme::small()).color(MUTE));
-        ui.add_space(14.0);
+        for line in [hotkey, "Even out loudness is under Output while a device plays."] {
+            ui.label(egui::RichText::new(line).font(theme::small()).color(MUTE));
+            ui.add_space(6.0);
+        }
+        ui.add_space(8.0);
         for (label, cmd) in [
             ("Pair a new device", UiCommand::OpenBluetoothSettings),
             ("Open log folder", UiCommand::OpenLogFolder),
@@ -669,6 +672,12 @@ fn loudness_row(ui: &mut Ui, loudness: Loudness) -> bool {
         painter.text(rect.min + vec2(46.0, 35.0), Align2::LEFT_CENTER, FAILING, theme::strong(12.0), AMBER);
     }
     focus_ring(ui, &response);
+    if response.has_focus() && !response.hovered() {
+        response.show_tooltip_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(HINT);
+        });
+    }
     response.on_hover_text(HINT).clicked()
 }
 
@@ -884,6 +893,21 @@ mod tests {
             let (cmds, _) = frame(&ctx, &mut popup, &screen, off, &UpdateState::Idle, click(&tree, "Even out loudness"));
             assert_eq!(cmds, vec![UiCommand::SetLoudness("tv".into(), want)], "{loudness:?}");
         }
+    }
+
+    #[test]
+    fn tabbing_to_even_out_loudness_explains_it_inside_the_popup() {
+        let ctx = setup();
+        let mut popup = Popup::default();
+        let hint = "Brings quiet voices up and loud scenes down. On Windows default, this adds a few milliseconds of delay.";
+        let explained = (0..12).find_map(|_| {
+            frame(&ctx, &mut popup, &playing(false, Loudness::Off), SpeakerState::default(), &UpdateState::Idle, press(Key::Tab));
+            let (_, tree) = frame(&ctx, &mut popup, &playing(false, Loudness::Off), SpeakerState::default(), &UpdateState::Idle, vec![]);
+            let on_row = tree.nodes.iter().any(|(id, n)| *id == tree.focus && n.label() == Some("Even out loudness"));
+            on_row.then(|| tree.nodes.iter().find(|(_, n)| n.value() == Some(hint)).and_then(|(_, n)| n.bounds()))
+        });
+        let shown = explained.expect("the row takes focus").expect("the hint shows");
+        assert!(shown.x1 - shown.x0 <= f64::from(theme::WIDTH - 2.0 * PAD), "{shown:?}");
     }
 
     #[test]

@@ -648,7 +648,7 @@ impl Worker {
             restarting: r.restarting(),
             manual_restart: r.kick_reason() == Some(KickReason::Manual),
             exhausted: r.exhausted(),
-            relay_failed: self.relay_failed.is_some(),
+            relay_failed: self.wanted_relay().is_some_and(|wanted| self.gave_up_on(&wanted)),
             outputs: self.outputs.clone(),
             default_output: self.default_output.clone(),
         });
