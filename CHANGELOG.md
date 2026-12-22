@@ -4,7 +4,7 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
-## [Unreleased]
+## [1.6.0] - 2026-12-21
 
 - feat: **Mute** with **Ctrl+Alt+M** from any app, from the tray menu, or with a button beside the volume. The device stays connected and keeps its volume, a short dropout doesn't unmute it, and the tray icon shows a cross while it's muted. If another app already uses the keys, Settings says so.
 - chore: releases start from a **Run workflow** button on GitHub, which creates the version tag itself. Pushing a tag no longer releases.
@@ -124,6 +124,7 @@ Every line starts with its type: `feat:` new behaviour, `bugfix:` something that
 - feat: start with Windows.
 - feat: audio-sink never shows a Windows notification.
 
+[1.6.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.6.0
 [1.5.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.5.0
 [1.4.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.4.0
 [1.3.0]: https://github.com/chrxsluu/audio-sink/releases/tag/v1.3.0
