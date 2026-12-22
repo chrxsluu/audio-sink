@@ -124,7 +124,6 @@ pub enum RowAction {
 pub struct Row {
     pub id: String,
     pub name: String,
-    pub status: String,
     pub action: RowAction,
 }
 
@@ -162,18 +161,17 @@ pub fn display_name(name: &str) -> String {
 }
 
 fn name_of(engine: &Engine, id: &str) -> String {
-    engine.devices().find(|(d, _, _)| *d == id).map_or_else(|| id.to_string(), |(_, name, _)| display_name(name))
+    engine.devices().find(|(d, _)| *d == id).map_or_else(|| id.to_string(), |(_, name)| display_name(name))
 }
 
 fn rows(engine: &Engine) -> Vec<Row> {
     let playing = engine.playing();
     engine
         .devices()
-        .filter(|(id, _, _)| Some(*id) != playing)
-        .map(|(id, name, blocked)| Row {
+        .filter(|(id, _)| Some(*id) != playing)
+        .map(|(id, name)| Row {
             id: id.into(),
             name: display_name(name),
-            status: if blocked { "turned off" } else { "" }.into(),
             action: if playing.is_some() { RowAction::Switch } else { RowAction::Connect },
         })
         .collect()
@@ -218,12 +216,10 @@ fn nothing_status(engine: &Engine) -> Option<Status> {
             ))
         }
         Activity::Resuming => Some(status("resuming", Tone::Progress, false, "Resuming")),
-        _ => {
-            let last = engine.settings().last_device.as_deref()?;
-            let (_, name, blocked) = engine.devices().find(|(d, _, _)| *d == last)?;
-            let line = format!("{name} is turned off.");
-            blocked.then(|| status(&line, Tone::Normal, false, &line))
+        _ if engine.settings().disconnected => {
+            Some(status("disconnected until you click Connect", Tone::Normal, false, "Disconnected until you click Connect"))
         }
+        _ => None,
     }
 }
 
@@ -273,7 +269,7 @@ fn tray_state(engine: &Engine, audio: &AudioState) -> (TrayState, String) {
         let busy = matches!(engine.activity(), Activity::Reconnecting { .. } | Activity::Resuming);
         let state = if busy { TrayState::Progress } else { TrayState::Idle };
         let tip = match nothing_status(engine) {
-            Some(s) if s.tone == Tone::Normal => s.a11y,
+            _ if engine.settings().disconnected => "disconnected".into(),
             Some(s) => lower_first(&s.a11y),
             None => "nothing playing".into(),
         };
@@ -371,13 +367,6 @@ mod tests {
         rs.step(Input::Resume, Instant::now());
         assert_eq!(status(&rs, &AudioState::default()), st("resuming", Tone::Progress, false, "Resuming"));
 
-        let mut off = playing();
-        off.step(Input::TurnOff { id: "fire".into() }, Instant::now());
-        assert_eq!(
-            status(&off, &AudioState::default()),
-            st("Fire TV Stick 4K is turned off.", Tone::Normal, false, "Fire TV Stick 4K is turned off.")
-        );
-
         let mut radio = playing();
         radio.step(Input::Radio { on: false }, Instant::now());
         assert_eq!(screen(&radio, &audible()), Screen::NoBluetooth);
@@ -434,7 +423,7 @@ mod tests {
             .iter()
             .map(|r| {
                 let (id, name) = r.split_once(':').unwrap();
-                Row { id: id.into(), name: name.into(), status: "".into(), action: RowAction::Connect }
+                Row { id: id.into(), name: name.into(), action: RowAction::Connect }
             })
             .collect()
     }
@@ -561,12 +550,22 @@ mod tests {
 
     #[test]
     fn rows_sorted_and_actions_follow_state() {
-        let mut e = playing();
-        e.step(Input::TurnOff { id: "tab".into() }, Instant::now());
-        let Screen::Current { rows, name, volume, .. } = screen(&e, &audible()) else { panic!() };
+        let Screen::Current { rows, name, volume, .. } = screen(&playing(), &audible()) else { panic!() };
         assert_eq!((name.as_str(), volume), ("Fire TV Stick 4K", 100));
-        let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.status.as_str(), r.action)).collect();
-        assert_eq!(got, vec![("phone", "", RowAction::Switch), ("tab", "turned off", RowAction::Switch)]);
+        let got: Vec<_> = rows.iter().map(|r| (r.id.as_str(), r.action)).collect();
+        assert_eq!(got, vec![("phone", RowAction::Switch), ("tab", RowAction::Switch)]);
+    }
+
+    #[test]
+    fn disconnected_lists_every_device_the_same_way() {
+        let mut off = playing();
+        off.step(Input::Disconnect, Instant::now());
+        let line = st("disconnected until you click Connect", Tone::Normal, false, "Disconnected until you click Connect");
+        assert_eq!(screen(&off, &AudioState::default()), Screen::Nothing { status: Some(line), rows: rows_idle() });
+        assert_eq!(state_and_tip(&off, &AudioState::default()), (TrayState::Idle, "audio-sink: disconnected".into()));
+        off.step(Input::Radio { on: false }, Instant::now());
+        assert_eq!(screen(&off, &AudioState::default()), Screen::NoBluetooth);
+        assert_eq!(state_and_tip(&off, &AudioState::default()).1, "audio-sink: Bluetooth is off");
     }
 
     #[test]
@@ -616,9 +615,6 @@ mod tests {
         let mut rc = playing();
         rc.step(Input::Closed { id: "fire".into() }, t0);
         assert_eq!(state_and_tip(&rc, &AudioState::default()), (TrayState::Progress, "audio-sink: reconnecting, try 1".into()));
-        let mut off = playing();
-        off.step(Input::TurnOff { id: "fire".into() }, t0);
-        assert_eq!(state_and_tip(&off, &AudioState::default()).1, "audio-sink: Fire TV Stick 4K is turned off.");
         let restarting = AudioState { restarting: Some(1), ..audible() };
         assert_eq!(state_and_tip(&playing(), &restarting).0, TrayState::Progress);
         let mut radio = playing();

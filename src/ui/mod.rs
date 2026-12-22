@@ -24,7 +24,7 @@ pub enum UiCommand {
     SetSpeakerClass(bool),
     Switch(String),
     Connect(String),
-    TurnOff(String),
+    Disconnect,
     SetVolume(String, u8),
     ToggleMute,
     SetOutput(String, Option<crate::settings::OutputChoice>),
@@ -194,8 +194,8 @@ impl Popup {
                     if button(ui, label, *restart_busy, vec2(w, 36.0)).clicked() && !restart_busy {
                         cmds.push(UiCommand::RestartAudio);
                     }
-                    if button(ui, "Turn off", false, vec2(w, 36.0)).clicked() {
-                        cmds.push(UiCommand::TurnOff(id.clone()));
+                    if button(ui, "Disconnect", false, vec2(w, 36.0)).clicked() {
+                        cmds.push(UiCommand::Disconnect);
                     }
                 });
                 if !rows.is_empty() {
@@ -622,18 +622,10 @@ fn device_rows(ui: &mut Ui, title: &str, rows: &[Row], cmds: &mut Vec<UiCommand>
                 ui.allocate_ui(vec2(ui.available_width() - right, 20.0), |ui| {
                     ui.horizontal(|ui| {
                         truncated(ui, &row.name, theme::body(), INK, Role::Label);
-                        if !row.status.is_empty() {
-                            ui.add_space(4.0);
-                            painted_text(ui, &row.status, theme::body(), MUTE);
-                        }
                     });
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let label = if row.status.is_empty() {
-                        format!("{action} {}", row.name)
-                    } else {
-                        format!("{action} {} ({})", row.name, row.status)
-                    };
+                    let label = format!("{action} {}", row.name);
                     let r = link(ui, action);
                     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                     if r.clicked() {

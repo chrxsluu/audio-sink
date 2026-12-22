@@ -4,6 +4,10 @@ What changed in each release of audio-sink. The section for a version becomes it
 
 Every line starts with its type: `feat:` new behaviour, `bugfix:` something that was broken now works, `perf:` faster or lower delay, `deps:` dependency updates, `docs:` documentation, `chore:` housekeeping, logging and build changes, `security:` security fixes. The release build stops if a line in the version's section doesn't.
 
+## [Unreleased]
+
+- feat: **Disconnect** replaces **Turn off**. After it, every device is listed the same way and nothing connects on its own, even after a restart, until you click **Connect** on one of them. If the last device you used was turned off, audio-sink starts disconnected after the update. Any other device you had turned off can connect on its own again.
+
 ## [1.6.0] - 2026-12-21
 
 - feat: **Even out loudness** is now set per device, with a checkbox under Output while the device plays. It moved there from Settings. If you had it on, it stays on for every device you've already paired, and new devices start with it off. If audio-sink can't even out the sound, a line under the checkbox says so.
