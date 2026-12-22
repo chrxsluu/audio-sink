@@ -13,6 +13,7 @@ pub struct Settings {
     #[serde(rename = "even_loudness", skip_serializing)]
     old_even_loudness: bool,
     pub last_device: Option<String>,
+    pub disconnected: bool,
     pub devices: BTreeMap<String, DeviceSettings>,
     #[serde(skip_serializing_if = "RelayTuning::is_unset")]
     pub relay: RelayTuning,
@@ -53,7 +54,8 @@ impl CompressorTuning {
 #[serde(default)]
 pub struct DeviceSettings {
     pub name: String,
-    pub blocked: bool,
+    #[serde(rename = "blocked", skip_serializing)]
+    old_blocked: bool,
     pub volume: u8,
     pub output: Option<OutputChoice>,
     pub even_loudness: bool,
@@ -74,6 +76,7 @@ impl Default for Settings {
             fix_silence: true,
             old_even_loudness: false,
             last_device: None,
+            disconnected: false,
             devices: BTreeMap::new(),
             relay: RelayTuning::default(),
             compressor: CompressorTuning::default(),
@@ -84,7 +87,7 @@ impl Default for Settings {
 
 impl Default for DeviceSettings {
     fn default() -> Self {
-        DeviceSettings { name: String::new(), blocked: false, volume: 100, output: None, even_loudness: false }
+        DeviceSettings { name: String::new(), old_blocked: false, volume: 100, output: None, even_loudness: false }
     }
 }
 
@@ -92,6 +95,11 @@ pub fn load(path: &Path) -> Settings {
     let mut settings = read(path);
     if std::mem::take(&mut settings.old_even_loudness) {
         settings.devices.values_mut().for_each(|d| d.even_loudness = true);
+    }
+    for (id, device) in &mut settings.devices {
+        if std::mem::take(&mut device.old_blocked) && settings.last_device.as_ref() == Some(id) {
+            settings.disconnected = true;
+        }
     }
     settings
 }
@@ -151,7 +159,8 @@ mod tests {
         let path = dir.join("settings.json");
         let mut s = Settings::default();
         s.last_device = Some("fire".into());
-        s.devices.insert("fire".into(), DeviceSettings { name: "Fire TV Stick 4K".into(), blocked: true, volume: 70, output: None, even_loudness: true });
+        s.disconnected = true;
+        s.devices.insert("fire".into(), DeviceSettings { name: "Fire TV Stick 4K".into(), volume: 70, even_loudness: true, ..Default::default() });
         save(&path, &s).unwrap();
         assert_eq!(load(&path), s);
         assert!(!dir.join("settings.json.tmp").exists());
@@ -230,6 +239,29 @@ mod tests {
         let path = temp_dir("loudness-off").join("settings.json");
         fs::write(&path, r#"{"even_loudness":false,"devices":{"fire":{"name":"TV"}}}"#).unwrap();
         assert_eq!(loudness(&load(&path)), [false]);
+    }
+
+    #[test]
+    fn only_a_turned_off_last_device_starts_disconnected() {
+        let path = temp_dir("old-blocked").join("settings.json");
+        for (last, disconnected) in [(r#""fire""#, true), (r#""phone""#, false), ("null", false)] {
+            let old = r#"{"last_device":LAST,"devices":{"fire":{"name":"TV","blocked":true,"volume":70,"output":{"id":"hp","name":"Headphones"},"even_loudness":true},"phone":{"name":"Phone","blocked":false}}}"#;
+            fs::write(&path, old.replace("LAST", last)).unwrap();
+            let s = load(&path);
+            assert_eq!(s.disconnected, disconnected, "{last}");
+            let fire = &s.devices["fire"];
+            assert_eq!((fire.volume, fire.output.as_ref().unwrap().id.as_str(), fire.even_loudness), (70, "hp", true));
+        }
+    }
+
+    #[test]
+    fn connecting_again_after_the_update_sticks() {
+        let path = temp_dir("old-blocked-saved").join("settings.json");
+        fs::write(&path, r#"{"last_device":"fire","devices":{"fire":{"name":"TV","blocked":true}}}"#).unwrap();
+        let mut s = load(&path);
+        s.disconnected = false;
+        save(&path, &s).unwrap();
+        assert!(!load(&path).disconnected);
     }
 
     #[test]

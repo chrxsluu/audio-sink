@@ -112,11 +112,11 @@ A 1-bit palette: black and white do the work, one grey recedes, and three signal
 - **Signal Amber** (signal-amber): "in progress" (resuming, reconnecting, switching, silent and restarting). Status words appear bold beside a dotted ring. Contrast on black is 11.5:1.
 
 ### Tertiary
-- **Fault Red** (fault-red): a problem that needs the owner (still silent after 3 restarts, Bluetooth off). Status words appear bold beside a cross, and the Bluetooth-off heading uses it. A device the owner turned off is not a problem and stays grey. Contrast on black is 7.0:1.
+- **Fault Red** (fault-red): a problem that needs the owner (still silent after 3 restarts, Bluetooth off). Status words appear bold beside a cross, and the Bluetooth-off heading uses it. Being disconnected on purpose is not a problem and stays grey. Contrast on black is 7.0:1.
 
 ### Neutral
 - **Black Ground** (black-ground): the panel, every control's resting fill, the meter's unlit cells, and text on the chip and the busy button.
-- **Mute Grey** (mute-grey): normal-tone status ("turned off", "quiet", "connected, idle", "muted"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
+- **Mute Grey** (mute-grey): normal-tone status ("disconnected until you click Connect", "quiet", "connected, idle", "muted"), field labels, hints, links at rest, the empty-state headings and the version line. Contrast on black is 7.5:1.
 - **Paper Chip** (paper-chip): the fill of the PLAYING chip only. Black text on it is 17.9:1.
 
 ### Named Rules
@@ -188,12 +188,12 @@ Dotted, square and quiet until touched.
 
 ### Status Line (signature)
 Optional chip, then the tone mark, then the words in the tone's colour and weight. The marks are painted: the progress ring is eight 1.1px dots on a 4.5px radius; the problem cross is two 1.6px strokes. The copy is short and plain, mostly lowercase:
-- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", "muted", row "turned off", "{name} is turned off."
+- **Normal:** PLAYING chip (optionally followed by "quiet"), "connected, idle", "muted", "disconnected until you click Connect" (the tray tooltip says "disconnected")
 - **Progress:** "switching to {name}", "SILENT restarting (n/3)", "reconnecting (try n)" (followed by ", muted" when muted), "resuming"
 - **Problem:** "still silent after 3 restarts", the "Bluetooth is off" heading
 
 ### Device Row (signature)
-Name in Body Ink White on the left. On the right are the status ("turned off" in Mute Grey, or nothing) and one underlined action: "Switch" while something plays, otherwise "Connect". Rows sit between full-width dotted rules with 8px above and below.
+Name in Body Ink White on the left. On the right is one underlined action: "Switch" while something plays, otherwise "Connect". Rows sit between full-width dotted rules with 8px above and below.
 
 ### Output picker
 A row under the volume slider. On the left is the label "Output" in Small Mute Grey. On the right, a 32px dropdown fills the rest of the row: a dotted border at rest and solid when hovered or open, the current choice in Body Ink White truncated with "…", and a drawn chevron. When open, the choices float in a layer over the content below, the same width as the field, on a black ground with a solid 1px Ink White border; the popup never changes size. The list opens upward when there is more room above, and scrolls when it is taller than the space it has. Rows are 28px, separated by inset dotted rules. The current choice is Ink White with the checkbox's 8px filled square on its left; the others are Mute Grey and turn Ink White on hover or focus. An unplugged saved choice stays listed and selected but can't be clicked. Clicking outside, choosing, or Esc closes the list, and Esc closes the list before it closes the popup. Tab and the arrow keys move through the choices.

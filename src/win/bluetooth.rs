@@ -1,6 +1,8 @@
 use super::Emit;
 use crate::engine::{Effect, Input};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationUpdate, DeviceWatcher};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use windows::Foundation::{AsyncOperationCompletedHandler, AsyncStatus, TypedEventHandler};
@@ -12,14 +14,21 @@ use windows::core::{HSTRING, Interface};
 
 pub struct Bluetooth {
     emit: Emit,
-    conns: HashMap<String, (AudioPlaybackConnection, i64)>,
+    conns: HashMap<String, Connection>,
     _watcher: Option<DeviceWatcher>,
     radio: Option<Radio>,
 }
 
-fn close(conn: &(AudioPlaybackConnection, i64)) {
-    let _ = conn.0.RemoveStateChanged(conn.1);
-    let _ = conn.0.Close();
+struct Connection {
+    playback: AudioPlaybackConnection,
+    state_changed: i64,
+    closed: Arc<AtomicBool>,
+}
+
+fn close(conn: &Connection) {
+    conn.closed.store(true, Ordering::SeqCst);
+    let _ = conn.playback.RemoveStateChanged(conn.state_changed);
+    let _ = conn.playback.Close();
 }
 
 impl Bluetooth {
@@ -52,8 +61,8 @@ impl Bluetooth {
 
     fn connection(&mut self, id: &str) -> Option<AudioPlaybackConnection> {
         if let Some(c) = self.conns.get(id) {
-            if c.0.State().is_ok_and(|s| s != AudioPlaybackConnectionState::Closed) {
-                return Some(c.0.clone());
+            if c.playback.State().is_ok_and(|s| s != AudioPlaybackConnectionState::Closed) {
+                return Some(c.playback.clone());
             }
             if let Some(c) = self.conns.remove(id) {
                 close(&c);
@@ -72,7 +81,11 @@ impl Bluetooth {
             }
             Ok(())
         }));
-        self.conns.insert(id.to_string(), (conn.clone(), token.unwrap_or_default()));
+        self.conns.insert(id.to_string(), Connection {
+            playback: conn.clone(),
+            state_changed: token.unwrap_or_default(),
+            closed: Arc::default(),
+        });
         Some(conn)
     }
 
@@ -83,6 +96,7 @@ impl Bluetooth {
             return failed(&self.emit);
         }
         let Ok(op) = conn.OpenAsync() else { return failed(&self.emit) };
+        let closed = self.conns.get(id).map(|c| c.closed.clone()).unwrap_or_default();
         let emit = self.emit.clone();
         let key = id.to_string();
         let handler = AsyncOperationCompletedHandler::new(
@@ -94,6 +108,9 @@ impl Bluetooth {
                         .and_then(|o| o.GetResults().ok())
                         .and_then(|r| r.Status().ok())
                         .is_some_and(|s| s == AudioPlaybackConnectionOpenResultStatus::Success);
+                if closed.load(Ordering::SeqCst) {
+                    return Ok(());
+                }
                 emit(if ok { Input::Opened { id: key.clone() } } else { Input::OpenFailed { id: key.clone() } });
                 Ok(())
             },

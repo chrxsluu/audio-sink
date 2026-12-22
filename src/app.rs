@@ -369,7 +369,7 @@ impl Worker {
         let input = match cmd {
             UiCommand::Switch(id) => Input::Switch { id },
             UiCommand::Connect(id) => Input::Connect { id },
-            UiCommand::TurnOff(id) => Input::TurnOff { id },
+            UiCommand::Disconnect => Input::Disconnect,
             UiCommand::SetVolume(id, volume) => Input::SetVolume { id, volume },
             UiCommand::ToggleMute => Input::ToggleMute,
             UiCommand::SetOutput(id, output) => Input::SetOutput { id, output },

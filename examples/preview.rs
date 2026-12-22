@@ -4,11 +4,10 @@ use audio_sink::update::{Release, UpdateState};
 use audio_sink::view::{Loudness, Row, RowAction, Screen, Status, Tone};
 use std::io::Write;
 
-fn row(id: &str, name: &str, off: bool, playing: bool) -> Row {
+fn row(id: &str, name: &str, playing: bool) -> Row {
     Row {
         id: id.into(),
         name: name.into(),
-        status: if off { "turned off" } else { "" }.into(),
         action: if playing { RowAction::Switch } else { RowAction::Connect },
     }
 }
@@ -42,7 +41,7 @@ fn current(st: Status, peak: f32, busy: bool) -> Screen {
         status: st,
         history,
         restart_busy: busy,
-        rows: vec![row("phone", "Phone", false, true), row("tab", "Tablet", true, true)],
+        rows: vec![row("phone", "Phone", true), row("tab", "Tablet", true)],
     }
 }
 
@@ -56,9 +55,9 @@ fn with_loudness(value: Loudness) -> Screen {
 
 fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
     let idle_rows = vec![
-        row("fire", "Living Room TV", true, false),
-        row("phone", "Phone", false, false),
-        row("tab", "Tablet", true, false),
+        row("fire", "Living Room TV", false),
+        row("phone", "Phone", false),
+        row("tab", "Tablet", false),
     ];
     vec![
         ("Playing", current(status("", Tone::Normal, true), 0.6, false), false, UpdateState::Idle),
@@ -74,7 +73,7 @@ fn states() -> Vec<(&'static str, Screen, bool, UpdateState)> {
         ("Resuming", Screen::Nothing { status: Some(status("resuming", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
         ("Reconnecting", Screen::Nothing { status: Some(status("reconnecting (try 2)", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
         ("Reconnecting, muted", Screen::Nothing { status: Some(status("reconnecting (try 2), muted", Tone::Progress, false)), rows: idle_rows.clone() }, false, UpdateState::Idle),
-        ("Device off", Screen::Nothing { status: Some(status("Living Room TV is turned off.", Tone::Normal, false)), rows: idle_rows }, false, UpdateState::Idle),
+        ("Disconnected", Screen::Nothing { status: Some(status("disconnected until you click Connect", Tone::Normal, false)), rows: idle_rows }, false, UpdateState::Idle),
         ("Bluetooth off", Screen::NoBluetooth, false, UpdateState::Idle),
         ("No devices", Screen::NoDevices, false, UpdateState::Idle),
         ("Settings", Screen::NoDevices, true, UpdateState::Idle),

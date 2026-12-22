@@ -24,9 +24,9 @@ A private, maintained replacement for ysc3839/AudioPlaybackConnector, with the b
 - Lives in the Windows tray; starts with Windows.
 
 ## Capabilities and Constraints
-- Accepts incoming connections; connects the last device at startup; reconnects after unexpected drops with backoff; retries transient open failures.
+- Accepts incoming connections; connects the last device at startup unless disconnected; reconnects after unexpected drops with backoff; retries transient open failures.
 - Detects silent-but-streaming connections and restarts the audio path (mute/unmute); manual "Restart audio".
-- Disconnect = disconnect and block that device until reconnected from the app, persisting across restarts.
+- Disconnect = disconnect the device and let nothing connect until Connect is clicked on any device, persisting across restarts.
 - One source plays at a time; picking another switches.
 - Per-device volume, separate from Windows master volume, saved and re-applied on connect.
 - Out of scope: Store/MSIX, installer, translations, crash-report system, telemetry, CLI.
@@ -38,4 +38,4 @@ None. No logo or brand assets exist.
 - Invisible when working: the popup is a control panel opened rarely, never a dashboard to watch.
 - Fast: the popup appears instantly on click.
 - One source at a time: the device that's playing gets the screen; the others are a short list.
-- Nothing silently stuck: a blocked or silent device is always visible and fixable in one click.
+- Nothing silently stuck: a disconnected app or a silent device is always visible and fixable in one click.
