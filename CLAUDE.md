@@ -6,7 +6,7 @@ A Windows tray app in Rust and egui that plays a Bluetooth device's sound throug
 
 - Tests: `cargo test`. On a Mac this doesn't even compile the Windows-only code: `src/win/`, `src/app.rs`, `src/tray.rs` and part of `src/main.rs`; the pull request check runs everything on Windows.
 - Windows build: `cargo xwin build --release --target x86_64-pc-windows-msvc`
-- See most popup states (not "Up to date", a failed update check, or the speaker setting's waiting, refused and restart-to-finish states): `cargo run --example preview`, or `cargo run --example preview -- out.png` for an image (needs `ffmpeg`)
+- See most popup states: `cargo run --example preview`, or `cargo run --example preview -- out.png` for an image (needs `ffmpeg`). It leaves some out, for example "Up to date", a failed update check and an unplugged output, so check `states()` in `examples/preview.rs` before you rely on it.
 - Release: follow "Releasing" in `README.md`. The **release** workflow runs from `main`.
 
 ## Good to know
